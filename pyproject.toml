@@ -1,0 +1,95 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hygeia"
+version = "0.1.0"
+description = "Health Yields Guided by Evidence, Insight & Action — a personal health agent over sensor, lab, chat and image data"
+readme = "README.md"
+# CC BY-NC-SA 4.0 — noncommercial use only, and any derivative you share must
+# carry the same terms (ShareAlike / copyleft). Not an OSI-approved licence,
+# hence the "Other/Proprietary" classifier.
+license = { text = "CC-BY-NC-SA-4.0" }
+requires-python = ">=3.10"
+authors = [{ name = "Matheus Soranço", email = "matheussoranco@gmail.com" }]
+keywords = ["agent", "health", "quantified-self", "wearables", "nutrition", "langgraph"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: Other/Proprietary License",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+
+# Core is deliberately lean: everything heavier is an optional extra with a
+# graceful in-code fallback, so HYGEIA imports and runs offline with no keys.
+# Health data is the most sensitive data a person owns — the default install
+# has no network dependency at all.
+dependencies = [
+    "httpx>=0.27",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "typer>=0.12",
+    "rich>=13.0",
+]
+
+[project.optional-dependencies]
+llm = [
+    "anthropic>=0.50",
+]
+graph = [
+    "langgraph>=0.2",
+    "langchain-core>=0.3",
+]
+science = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+]
+vision = [
+    "pillow>=10.0",
+    "pytesseract>=0.3",
+    "pymupdf>=1.24",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff==0.15.2",   # pinned exactly: see .github/workflows/ci.yml
+]
+all = [
+    "anthropic>=0.50",
+    "langgraph>=0.2",
+    "langchain-core>=0.3",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "pillow>=10.0",
+    "pytesseract>=0.3",
+    "pymupdf>=1.24",
+]
+
+[project.scripts]
+hygeia = "hygeia.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hygeia"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+ignore = [
+    # Allow non-ASCII punctuation in docstrings/strings (en-dashes, arrows,
+    # and units like µg, °C, mmHg that appear throughout the health domain).
+    "RUF001",
+    "RUF002",
+    "RUF003",
+    # Tool/expert JSON-Schema class attributes are read-only signatures.
+    "RUF012",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

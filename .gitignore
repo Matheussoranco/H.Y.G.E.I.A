@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+*.egg-info/
+.env
+dist/
+build/
+*.db
+.hygeia/
+
+# Health data never belongs in version control. These are the paths the
+# importers and the vault write to by default; keeping them ignored means an
+# accidental `git add -A` cannot publish somebody's medical record.
+health_data/
+*.export.xml
+export.zip
+*.fit
+*.phi.json

@@ -33,6 +33,30 @@ app.add_typer(goals_app, name="goals")
 console = Console()
 
 
+def _version_callback(value: bool) -> None:
+    if value:
+        from hygeia import __version__
+
+        # highlight=False: Rich's auto-highlighter otherwise colours the digits
+        # of the version and breaks anything parsing `hygeia --version`.
+        console.print(f"hygeia {__version__}", highlight=False)
+        raise typer.Exit()
+
+
+@app.callback()
+def _main(
+    version: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        help="Show the installed version and exit.",
+        callback=_version_callback,
+        is_eager=True,
+    ),
+) -> None:
+    """H.Y.G.E.I.A. — a personal health agent over your own data."""
+
+
 # ---------------------------------------------------------------------------
 # Data in
 # ---------------------------------------------------------------------------

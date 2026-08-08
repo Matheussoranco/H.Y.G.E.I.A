@@ -34,4 +34,22 @@ concrete actions — including what to buy.
   fitness, labs, meds and general.
 - **MCP** — JSON-RPC 2.0 stdio server so Claude can co-work with the vault.
 - **CLI** — `hygeia import | ask | chat | today | week | trend | labs | meals |
-  meds | shop | goals | mcp-serve | info`.
+  meds | shop | goals | mcp-serve | info`, plus `--version`.
+- **Packaging** — sdist and wheel build with hatchling; a CI job installs the
+  built wheel into a clean environment and runs the console entry point, and
+  `.github/workflows/release.yml` publishes on a `v*` tag using PyPI Trusted
+  Publishing (OIDC) rather than a stored token.
+- **Examples** — `examples/generate_sample_data.py` produces a seeded, wholly
+  synthetic 90-day export, and `examples/record_demo.py` records the README
+  demo by actually running the commands against it.
+
+### Known limitations
+
+Named here rather than left implied. The red-flag screen is 11 hand-written
+rules whose sensitivity and specificity are **unmeasured**; 47 of the 48
+reference ranges carry no citation; the nutrition table holds 45 foods; the
+`MetaLearner` is written to but never read; and **no test exercises a live
+model** — the suite forces the null provider throughout, so the offline path
+is well covered and the hosted path is not covered end-to-end.
+[`docs/ROADMAP-1.0.md`](docs/ROADMAP-1.0.md) states which measurement unlocks
+each claim.

@@ -27,10 +27,10 @@ jobs:
         run: pip install -e ".[dev]"
 
       - name: Ruff lint
-        run: ruff check src/ tests/
+        run: ruff check src/ tests/ examples/
 
       - name: Ruff format check
-        run: ruff format --check src/ tests/
+        run: ruff format --check src/ tests/ examples/
 
   test:
     name: Test Suite (Python ${{ matrix.python-version }})
@@ -56,4 +56,47 @@ jobs:
         # No API keys and no fixtures containing real health data: the suite is
         # offline by contract — conftest forces the null LLM provider, isolates
         # the vault into tmp_path, and hard-fails any attempted network call.
+        #
+        # Note that only the [dev] extra is installed, so numpy, scipy,
+        # anthropic, pymupdf and pytesseract are all absent here. That is
+        # deliberate: it is the minimal install, and every test must skip
+        # rather than error when an optional dependency is missing.
         run: pytest tests/ --tb=short -q
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Build sdist and wheel
+        run: |
+          pip install build twine
+          python -m build
+
+      - name: Validate metadata
+        run: twine check dist/*
+
+      - name: Install the wheel in a clean environment and run the entry point
+        # `pip install -e .` can hide a broken wheel: it works from the source
+        # tree whatever the build backend packaged. Installing the built
+        # artifact somewhere else is the only check that catches a missing
+        # module or a mis-declared console script before a release does.
+        run: |
+          python -m venv /tmp/wheel-check
+          /tmp/wheel-check/bin/python -m pip install --quiet dist/*.whl
+          /tmp/wheel-check/bin/hygeia --version
+          /tmp/wheel-check/bin/hygeia --help > /dev/null
+
+      - name: Check the CLI version matches the tag-shaped version
+        run: |
+          installed=$(/tmp/wheel-check/bin/hygeia --version | awk '{print $2}')
+          declared=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
+          echo "installed=$installed declared=$declared"
+          test "$installed" = "$declared"

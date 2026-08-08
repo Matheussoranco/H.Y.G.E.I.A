@@ -1,5 +1,7 @@
 # H.Y.G.E.I.A.
 
+[![CI](https://github.com/Matheussoranco/H.Y.G.E.I.A/actions/workflows/ci.yml/badge.svg)](https://github.com/Matheussoranco/H.Y.G.E.I.A/actions/workflows/ci.yml)
+[![Python 3.10–3.12](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](pyproject.toml)
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC_BY--NC--SA_4.0-lightgrey.svg)](LICENSE)
 
 **Health Yields Guided by Evidence, Insight & Action** — a personal health
@@ -10,6 +12,26 @@ turns that into concrete action — including what to buy.
 > HYGEIA does not diagnose, prescribe, or replace a clinician. It observes,
 > contextualises against published reference ranges, and escalates. That
 > boundary is enforced in code (`hygeia.safety`), not just documented.
+
+## Demo
+
+`hygeia import` → `hygeia today` → `hygeia ask`, on the synthetic dataset in
+[`examples/`](examples/). Real output from a real run — nothing here is mocked
+up, and no real health record was involved.
+
+![HYGEIA: import, today, ask](docs/demo.svg)
+
+Reproduce it yourself:
+
+```bash
+python examples/generate_sample_data.py     # 90 seeded days, ending today
+hygeia import examples/sample_health_data.csv
+hygeia today
+hygeia ask "why is my resting heart rate up?"
+```
+
+The generator writes dates relative to the day you run it, so `hygeia today`
+has something to say. `examples/record_demo.py` regenerates the asset above.
 
 ## Lineage
 
@@ -41,6 +63,11 @@ turns that into concrete action — including what to buy.
 pip install -e .            # lean core (httpx, pydantic, typer, rich)
 pip install -e ".[all]"     # + anthropic, langgraph, numpy/scipy, OCR/PDF
 ```
+
+Not on PyPI yet. The name `hygeia` was unclaimed as of 2026-08-08, and
+`.github/workflows/release.yml` publishes on a `v*` tag via Trusted
+Publishing — so `pip install hygeia` starts working with the first release
+that goes out, and not before.
 
 Configure via environment (`HYGEIA_` prefix, `__` for nesting) — see `.env.example`:
 
@@ -174,6 +201,19 @@ pytest tests/ -q
 The suite is offline by contract: `conftest` forces the null LLM provider,
 isolates the vault into `tmp_path`, and hard-fails any attempted network call.
 No fixture contains real health data.
+
+## What 0.1.0 is, and is not
+
+301 tests pass on Python 3.10–3.12 and the architecture is complete, but a
+health tool earns its adjectives with numbers. Today the red-flag screen is
+11 hand-written rules with **unmeasured** sensitivity, 47 of the 48 reference
+ranges carry no citation, and no test exercises a live model.
+
+[`docs/ROADMAP-1.0.md`](docs/ROADMAP-1.0.md) lists exactly which measurement
+unlocks each of the words "safe", "accurate", "private", "reliable" and
+"learns" — and, until those exist, the honest description is: a private,
+offline-first personal health agent with a deliberately narrow,
+non-diagnostic scope.
 
 ## Licence
 

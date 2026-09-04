@@ -108,7 +108,7 @@ def register_tools(registry: ToolRegistry) -> None:
         "Derive what the user actually needs to buy from their measured data. "
         "Returns an empty list when nothing justifies a purchase.",
         schema({}),
-        risk=3,
+        risk=1,
     )(shopping_needs)
 
     registry.tool(
@@ -116,7 +116,7 @@ def register_tools(registry: ToolRegistry) -> None:
         "Assemble a budgeted shopping basket from derived needs. Never places an order; "
         "approval is a separate human action.",
         schema({"budget": {"type": "number"}}),
-        risk=3,
+        risk=1,
     )(propose_basket)
 
     registry.tool(

@@ -19,6 +19,7 @@ from hygeia.core.records import (
     new_id,
     parse_ts,
     to_dict,
+    try_parse_ts,
 )
 
 
@@ -54,6 +55,16 @@ def test_parse_ts_handles_epoch_scales():
 def test_parse_ts_falls_back_rather_than_raising():
     assert isinstance(parse_ts("not a date at all"), datetime)
     assert isinstance(parse_ts(""), datetime)
+
+
+def test_try_parse_ts_rejects_invalid_input_without_fabricating_now():
+    assert try_parse_ts("not a date at all") is None
+    assert try_parse_ts(float("nan")) is None
+
+
+def test_serialized_timestamps_are_utc():
+    data = to_dict(Meal())
+    assert data["ts"].endswith("Z")
 
 
 def test_to_dict_is_json_safe():

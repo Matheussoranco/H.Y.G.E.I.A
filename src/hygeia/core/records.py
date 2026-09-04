@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Literal
 
 
@@ -22,9 +22,27 @@ def new_id(prefix: str = "id") -> str:
     return f"{prefix}_{uuid.uuid4().hex[:8]}"
 
 
+def _localise_naive(value: datetime) -> datetime:
+    """Attach the machine's local timezone to a naive datetime."""
+    if value.tzinfo is not None:
+        return value
+    local_tz = datetime.now().astimezone().tzinfo or timezone.utc
+    return value.replace(tzinfo=local_tz)
+
+
+def canonical_ts(value: datetime) -> datetime:
+    """Return a timezone-aware UTC timestamp with second precision."""
+    return _localise_naive(value).astimezone(timezone.utc).replace(microsecond=0)
+
+
+def utc_now() -> datetime:
+    """Current time in the one timezone used by persisted records."""
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
 def _jsonify(value: Any) -> Any:
     if isinstance(value, datetime):
-        return value.isoformat(timespec="seconds")
+        return canonical_ts(value).isoformat(timespec="seconds").replace("+00:00", "Z")
     if isinstance(value, date):
         return value.isoformat()
     if isinstance(value, dict):
@@ -39,28 +57,33 @@ def to_dict(record: Any) -> dict[str, Any]:
     return _jsonify(asdict(record))
 
 
-def parse_ts(value: Any) -> datetime:
-    """Best-effort timestamp parse; falls back to :func:`datetime.now`.
+def try_parse_ts(value: Any) -> datetime | None:
+    """Parse a timestamp strictly, returning ``None`` for invalid input.
 
     Wearable exports are inconsistent — Apple writes
     ``2026-03-01 07:14:02 -0300``, Google writes epoch nanoseconds, CSVs write
     whatever the spreadsheet felt like. Every importer funnels through here.
     """
     if isinstance(value, datetime):
-        return value
+        return canonical_ts(value)
     if isinstance(value, date):
-        return datetime(value.year, value.month, value.day)
+        return canonical_ts(datetime(value.year, value.month, value.day))
     if isinstance(value, (int, float)):
         # Heuristic on magnitude: seconds, milliseconds, or nanoseconds.
         number = float(value)
+        if number != number or number in {float("inf"), float("-inf")}:
+            return None
         if number > 1e17:
             number /= 1e9
         elif number > 1e11:
             number /= 1e3
-        return datetime.fromtimestamp(number)
+        try:
+            return datetime.fromtimestamp(number, tz=timezone.utc)
+        except (OSError, OverflowError, ValueError):
+            return None
     text = str(value).strip()
     if not text:
-        return datetime.now()
+        return None
     # Apple Health's " +0000" offset needs the colon ISO wants; Zulu likewise.
     candidate = text.replace("Z", "+00:00")
     if len(candidate) > 5 and candidate[-5] in "+-" and candidate[-3] != ":":
@@ -68,11 +91,21 @@ def parse_ts(value: Any) -> datetime:
     for fmt in (None, "%Y-%m-%d %H:%M:%S %z", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y"):
         try:
             if fmt is None:
-                return datetime.fromisoformat(candidate)
-            return datetime.strptime(text, fmt)
+                return canonical_ts(datetime.fromisoformat(candidate))
+            return canonical_ts(datetime.strptime(text, fmt))
         except ValueError:
             continue
-    return datetime.now()
+    return None
+
+
+def parse_ts(value: Any) -> datetime:
+    """Parse a timestamp, with a compatibility fallback for interactive APIs.
+
+    Importers and persistence code must use :func:`try_parse_ts`; silently
+    assigning an invalid health record to the current time corrupts history.
+    This wrapper remains for older callers that require a concrete datetime.
+    """
+    return try_parse_ts(value) or utc_now()
 
 
 # ---------------------------------------------------------------------------
@@ -95,7 +128,7 @@ class Observation:
     """Canonical name from :mod:`hygeia.core.metrics`."""
     value: float = 0.0
     unit: str = ""
-    ts: datetime = field(default_factory=datetime.now)
+    ts: datetime = field(default_factory=utc_now)
     source: str = "manual"
     """Origin: 'apple_health' | 'google_fit' | 'fhir' | 'cgm' | 'csv' | 'manual' | 'vision'."""
     device: str = ""
@@ -107,8 +140,8 @@ class SleepSession:
     """One night, as reported by a wearable or entered by hand."""
 
     id: str = field(default_factory=lambda: new_id("slp"))
-    start: datetime = field(default_factory=datetime.now)
-    end: datetime = field(default_factory=datetime.now)
+    start: datetime = field(default_factory=utc_now)
+    end: datetime = field(default_factory=utc_now)
     duration_h: float = 0.0
     efficiency: float | None = None
     """Asleep ÷ time in bed, as a percentage."""
@@ -128,7 +161,7 @@ class Workout:
     id: str = field(default_factory=lambda: new_id("wkt"))
     kind: str = ""
     """'run' | 'ride' | 'swim' | 'strength' | 'walk' | free text."""
-    start: datetime = field(default_factory=datetime.now)
+    start: datetime = field(default_factory=utc_now)
     duration_min: float = 0.0
     distance_km: float | None = None
     energy_kcal: float | None = None
@@ -169,7 +202,7 @@ class Meal:
     """A logged eating occasion."""
 
     id: str = field(default_factory=lambda: new_id("meal"))
-    ts: datetime = field(default_factory=datetime.now)
+    ts: datetime = field(default_factory=utc_now)
     kind: Literal["breakfast", "lunch", "dinner", "snack", "drink"] = "snack"
     items: list[FoodItem] = field(default_factory=list)
     notes: str = ""
@@ -277,7 +310,7 @@ class DoseEvent:
 
     id: str = field(default_factory=lambda: new_id("dose"))
     medication_id: str = ""
-    ts: datetime = field(default_factory=datetime.now)
+    ts: datetime = field(default_factory=utc_now)
     taken: bool = True
     scheduled_for: str = ""
     """The schedule slot this event belongs to, e.g. '08:00'."""
@@ -289,7 +322,7 @@ class Symptom:
     """A self-reported symptom — the input to triage and correlation."""
 
     id: str = field(default_factory=lambda: new_id("sym"))
-    ts: datetime = field(default_factory=datetime.now)
+    ts: datetime = field(default_factory=utc_now)
     name: str = ""
     severity: int = 0
     """0–10 self-rating."""
@@ -311,7 +344,7 @@ class Insight:
     """
 
     id: str = field(default_factory=lambda: new_id("ins"))
-    ts: datetime = field(default_factory=datetime.now)
+    ts: datetime = field(default_factory=utc_now)
     title: str = ""
     detail: str = ""
     metric: str = ""
@@ -397,7 +430,7 @@ class Basket:
     """
 
     id: str = field(default_factory=lambda: new_id("cart"))
-    created: datetime = field(default_factory=datetime.now)
+    created: datetime = field(default_factory=utc_now)
     items: list[ShoppingItem] = field(default_factory=list)
     budget: float = 0.0
     currency: str = "USD"

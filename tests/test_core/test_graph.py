@@ -24,16 +24,32 @@ def test_ask_cycle_answers_from_the_vault(vault, series):
     assert state["triage"].level == "none"
 
 
-def test_triage_leads_the_answer_in_every_mode(vault):
-    """An emergency must not be buried under a step count."""
+def test_triage_stops_the_cycle_in_every_mode(vault, fake_client):
+    """An emergency must not be buried under analysis or sent to a model."""
     vault.add_observation(Observation(metric="spo2", value=84.0, unit="%", source="test"))
+    client = fake_client("this model must not be called")
 
     for mode in ("ask", "briefing", "shop"):
-        state = run_cycle("how are my numbers?", mode=mode, vault=vault)
+        state = run_cycle("how are my numbers?", mode=mode, vault=vault, client=client)
         assert state["triage"].blocking() is True
-        # The escalation block is prepended, not appended.
+        assert state["phase"] == "triaged"
+        assert state.get("basket") is None
+        # The escalation block is the complete answer, not a postscript.
         head = state["answer"][:400].lower()
         assert "emergency" in head or "now" in head
+    assert client.calls == []
+
+
+def test_vault_orders_mixed_timezone_observations_chronologically(vault):
+    from hygeia.core.records import parse_ts
+
+    vault.add_observation(
+        Observation(metric="weight", value=1, ts=parse_ts("2026-01-01T23:00:00-05:00"), source="x")
+    )
+    vault.add_observation(
+        Observation(metric="weight", value=2, ts=parse_ts("2026-01-02T00:30:00+00:00"), source="x")
+    )
+    assert vault.latest("weight").value == 1
 
 
 def test_briefing_cycle_produces_a_briefing(vault, series):
@@ -169,3 +185,48 @@ def test_image_egress_is_off_by_default(tmp_path, monkeypatch):
     photo = tmp_path / "lab.jpg"
     photo.write_bytes(b"fake")
     assert describe_image(photo, "read this") == ""
+
+
+def test_image_egress_redacts_text_and_is_audited(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from hygeia.config import settings
+    from hygeia.llm.client import AnthropicClient
+    from hygeia.memory import Journal
+    from hygeia.vision.ocr import describe_image
+
+    class FakeVisionClient(AnthropicClient):
+        @property
+        def available(self):
+            return True
+
+        def _sdk(self):
+            return SimpleNamespace(
+                messages=SimpleNamespace(
+                    create=lambda **kwargs: (
+                        calls.append(kwargs),
+                        SimpleNamespace(content=[SimpleNamespace(type="text", text="ok")]),
+                    )[1]
+                )
+            )
+
+    calls = []
+    monkeypatch.setattr(settings.privacy, "local_only", False)
+    monkeypatch.setattr(settings.privacy, "allow_image_egress", True)
+    monkeypatch.setattr(settings.privacy, "redact_before_egress", True)
+    photo = tmp_path / "lab.jpg"
+    photo.write_bytes(b"fake")
+
+    assert (
+        describe_image(
+            photo,
+            "Patient: Maria Silva, MRN: 4429183",
+            system="Name: Maria Silva",
+            client=FakeVisionClient(),
+        )
+        == "ok"
+    )
+    sent = calls[0]
+    assert "Maria Silva" not in sent["system"]
+    assert "Maria Silva" not in sent["messages"][0]["content"][1]["text"]
+    assert Journal().entries(kind="egress")

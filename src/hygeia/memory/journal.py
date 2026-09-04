@@ -14,11 +14,10 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from hygeia.core.records import new_id
+from hygeia.core.records import new_id, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +48,7 @@ class Journal:
         """Append one entry and persist immediately."""
         entry = {
             "id": new_id("jrn"),
-            "ts": datetime.now().isoformat(timespec="seconds"),
+            "ts": utc_now().isoformat(timespec="seconds").replace("+00:00", "Z"),
             "kind": kind,
             "content": content,
             "tags": tags or [],

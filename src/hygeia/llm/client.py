@@ -96,6 +96,41 @@ def _apply_privacy(
     return redacted, redact(system), ""
 
 
+def _log_egress(
+    original_messages: list[dict[str, str]],
+    original_system: str,
+    sent_messages: list[dict[str, str]],
+    sent_system: str,
+    purpose: str,
+    extra_characters: int = 0,
+) -> None:
+    """Audit an outbound call without copying prompt contents to disk."""
+    try:
+        from hygeia.config import settings
+
+        if not settings.privacy.log_egress:
+            return
+        from hygeia.memory import Journal
+        from hygeia.privacy.redact import redact_report
+
+        reports = [redact_report(original_system)] + [
+            redact_report(message.get("content", "")) for message in original_messages
+        ]
+        redactions = ", ".join(
+            f"{kind}×{count}" for report in reports for kind, count in sorted(report.counts.items())
+        )
+        characters = (
+            extra_characters
+            + len(sent_system)
+            + sum(len(m.get("content", "")) for m in sent_messages)
+        )
+        Journal().log_egress(purpose, characters, redactions)
+    except Exception as exc:
+        # Failure to write an audit record must not turn a successful model call
+        # into a user-visible health failure, but it is worth logging locally.
+        logger.warning("could not record egress audit: %s", exc)
+
+
 # ---------------------------------------------------------------------------
 # Null — deterministic offline backend
 # ---------------------------------------------------------------------------
@@ -161,11 +196,20 @@ class AnthropicClient(LLMClient):
         system: str = "",
         max_tokens: int | None = None,
     ) -> LLMResponse:
+        original_messages = list(messages)
+        original_system = system
         messages, system, blocked = _apply_privacy(self, messages, system)
         if blocked:
             logger.warning("egress blocked: %s", blocked)
             return LLMResponse(model=self.model, error=blocked)
         try:
+            _log_egress(
+                original_messages,
+                original_system,
+                messages,
+                system,
+                purpose="anthropic completion",
+            )
             kwargs: dict[str, Any] = {
                 "model": self.model,
                 "max_tokens": max_tokens or self.max_tokens,

@@ -133,6 +133,21 @@ def node_shop(
     return {"basket": basket, "answer": markdown(basket), "phase": "shop"}
 
 
+def node_triage_stop(
+    state: HygeiaState,
+    client: LLMClient | None = None,
+    vault: Any = None,
+) -> dict[str, Any]:
+    """Return only the escalation block when triage requires attention."""
+    from hygeia.safety.triage import triage_markdown
+
+    result = state.get("triage")
+    return {
+        "answer": triage_markdown(result) if result is not None else "",
+        "phase": "triaged",
+    }
+
+
 # ---------------------------------------------------------------------------
 # Sequential pipeline (authoritative)
 # ---------------------------------------------------------------------------
@@ -177,7 +192,11 @@ def run_cycle(
     try:
         _merge(state, node_triage(state, client, store))
 
-        if mode == "ask":
+        if state["triage"] is not None and state["triage"].blocking():
+            # Do not send an emergency question or the recent health window to
+            # a model. The safe response is the escalation block itself.
+            _merge(state, node_triage_stop(state, client, store))
+        elif mode == "ask":
             _merge(state, node_ask(state, client, store))
         elif mode in {"briefing", "review"}:
             _merge(state, node_load(state, client, store))
@@ -253,13 +272,19 @@ def build_graph(client: LLMClient | None = None, vault: Any = None):
     graph.add_node("recommend", wrap(node_recommend))
     graph.add_node("briefing", wrap(node_briefing))
     graph.add_node("shop", wrap(node_shop))
+    graph.add_node("triage_stop", wrap(node_triage_stop))
 
     graph.set_entry_point("triage")
     graph.add_conditional_edges(
         "triage",
-        lambda state: "ask" if state.get("mode") == "ask" else "load",
-        {"ask": "ask", "load": "load"},
+        lambda state: (
+            "triage_stop"
+            if state.get("triage") is not None and state["triage"].blocking()
+            else ("ask" if state.get("mode") == "ask" else "load")
+        ),
+        {"ask": "ask", "load": "load", "triage_stop": "triage_stop"},
     )
+    graph.add_edge("triage_stop", END)
     graph.add_conditional_edges(
         "load",
         lambda state: "shop" if state.get("mode") == "shop" else "insights",

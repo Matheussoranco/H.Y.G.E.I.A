@@ -202,9 +202,14 @@ The suite is offline by contract: `conftest` forces the null LLM provider,
 isolates the vault into `tmp_path`, and hard-fails any attempted network call.
 No fixture contains real health data.
 
+MCP exposes read and analysis tools, but vault-writing tools are blocked there
+unless invoked through a locally confirmed interface. Use the CLI for imports
+and manual logging. The vault and journal are local SQLite/JSON files, not
+encrypted storage; protect the user account and backup files accordingly.
+
 ## What 0.1.0 is, and is not
 
-301 tests pass on Python 3.10–3.12 and the architecture is complete, but a
+317 tests pass on Python 3.10–3.12 and the architecture is complete, but a
 health tool earns its adjectives with numbers. Today the red-flag screen is
 11 hand-written rules with **unmeasured** sensitivity, 47 of the 48 reference
 ranges carry no citation, and no test exercises a live model.

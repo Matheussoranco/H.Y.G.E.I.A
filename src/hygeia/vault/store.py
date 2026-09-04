@@ -39,6 +39,7 @@ from hygeia.core.records import (
     SleepSession,
     Symptom,
     Workout,
+    canonical_ts,
     parse_ts,
     to_dict,
 )
@@ -75,9 +76,9 @@ def _iso(value: datetime | date | str | None) -> str:
     if value is None:
         return ""
     if isinstance(value, datetime):
-        return value.isoformat(timespec="seconds")
+        return canonical_ts(value).isoformat(timespec="seconds").replace("+00:00", "Z")
     if isinstance(value, date):
-        return datetime(value.year, value.month, value.day).isoformat(timespec="seconds")
+        return _iso(datetime(value.year, value.month, value.day))
     return str(value)
 
 
@@ -251,10 +252,10 @@ class Vault:
             clauses.append("metric = ?")
             params.append(metric)
         if since is not None:
-            clauses.append("ts >= ?")
+            clauses.append("datetime(ts) >= datetime(?)")
             params.append(_iso(since))
         if until is not None:
-            clauses.append("ts <= ?")
+            clauses.append("datetime(ts) <= datetime(?)")
             params.append(_iso(until))
         if source:
             clauses.append("source = ?")
@@ -262,7 +263,7 @@ class Vault:
         sql = "SELECT * FROM observations"
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY ts ASC"
+        sql += " ORDER BY datetime(ts) ASC"
         if limit:
             sql += f" LIMIT {int(limit)}"
         return [self._observation(row) for row in self._conn.execute(sql, params)]
@@ -274,7 +275,7 @@ class Vault:
     def latest(self, metric: str) -> Observation | None:
         """Most recent observation of a metric, or ``None``."""
         row = self._conn.execute(
-            "SELECT * FROM observations WHERE metric = ? ORDER BY ts DESC LIMIT 1",
+            "SELECT * FROM observations WHERE metric = ? ORDER BY datetime(ts) DESC LIMIT 1",
             (metric,),
         ).fetchone()
         return self._observation(row) if row else None
@@ -336,12 +337,12 @@ class Vault:
         clauses = ["kind = ?"]
         params: list[Any] = [kind]
         if since is not None:
-            clauses.append("ts >= ?")
+            clauses.append("datetime(ts) >= datetime(?)")
             params.append(_iso(since))
         if until is not None:
-            clauses.append("ts <= ?")
+            clauses.append("datetime(ts) <= datetime(?)")
             params.append(_iso(until))
-        sql = f"SELECT data FROM documents WHERE {' AND '.join(clauses)} ORDER BY ts ASC"
+        sql = f"SELECT data FROM documents WHERE {' AND '.join(clauses)} ORDER BY datetime(ts) ASC"
         if limit:
             sql += f" LIMIT {int(limit)}"
         rebuild = _REBUILD.get(kind)
@@ -435,7 +436,7 @@ class Vault:
         """Row counts and the observed date span — what ``hygeia info`` shows."""
         observations = self._conn.execute("SELECT COUNT(*) AS n FROM observations").fetchone()["n"]
         span = self._conn.execute(
-            "SELECT MIN(ts) AS lo, MAX(ts) AS hi FROM observations"
+            "SELECT MIN(datetime(ts)) AS lo, MAX(datetime(ts)) AS hi FROM observations"
         ).fetchone()
         kinds = {
             row["kind"]: row["n"]

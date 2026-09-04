@@ -8,12 +8,21 @@ log would be a serious failure, so these are autouse rather than opt-in.
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
-from hygeia.core.records import Observation
-from hygeia.llm.client import LLMClient, LLMResponse
+# Keep the test suite runnable directly from a source checkout as well as from
+# an installed wheel. CI still installs the package, but this makes the local
+# developer command deterministic and avoids a misleading collection failure.
+SRC = Path(__file__).resolve().parents[1] / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+from hygeia.core.records import Observation  # noqa: E402
+from hygeia.llm.client import LLMClient, LLMResponse  # noqa: E402
 
 
 class FakeClient(LLMClient):

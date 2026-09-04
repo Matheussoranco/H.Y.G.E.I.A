@@ -16,7 +16,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from hygeia.core.records import SleepSession, parse_ts
+from hygeia.core.records import SleepSession, try_parse_ts
 from hygeia.ingest.base import Importer, ImportResult
 from hygeia.ingest.normalize import normalize
 
@@ -203,7 +203,9 @@ class GoogleFitImporter(Importer):
         end = record.get("endTime")
         if not start or not end:
             return None
-        begin, finish = parse_ts(start), parse_ts(end)
+        begin, finish = try_parse_ts(start), try_parse_ts(end)
+        if begin is None or finish is None:
+            return None
         hours = (finish - begin).total_seconds() / 3600.0
         if hours <= 0:
             return None
@@ -213,7 +215,11 @@ class GoogleFitImporter(Importer):
             if not isinstance(stage, dict):
                 continue
             name = str(stage.get("stage", "")).lower()
-            span = parse_ts(stage.get("endTime")) - parse_ts(stage.get("startTime"))
+            stage_start = try_parse_ts(stage.get("startTime"))
+            stage_end = try_parse_ts(stage.get("endTime"))
+            if stage_start is None or stage_end is None:
+                continue
+            span = stage_end - stage_start
             span_h = span.total_seconds() / 3600.0
             for key in stages:
                 if key in name:

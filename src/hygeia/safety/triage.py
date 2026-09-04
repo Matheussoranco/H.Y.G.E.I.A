@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from math import isfinite
 
 from hygeia.core.records import Observation, TriageResult
 
@@ -44,6 +45,7 @@ RED_FLAGS: tuple[RedFlag, ...] = (
             r"|\bcrushing\s+chest\b"
             r"|\bpain\s+(?:radiating|spreading)\s+(?:to|down)\s+(?:my\s+)?"
             r"(?:left\s+)?(?:arm|jaw|neck|shoulder)\b"
+            r"|\bdor\s+(?:forte\s+)?no\s+peito\b|\bpress(?:ão|ao)\s+no\s+peito\b"
         ),
         "chest pain can indicate a heart attack",
     ),
@@ -54,6 +56,8 @@ RED_FLAGS: tuple[RedFlag, ...] = (
             r"\bface\s+(?:is\s+)?droop|\bslurred\s+speech\b|\bsudden\s+(?:weakness|numbness)\b"
             r"|\bcan'?t\s+(?:move|feel)\s+(?:my\s+)?(?:arm|leg|one\s+side)\b"
             r"|\bone\s+side\s+of\s+my\s+(?:body|face)\b"
+            r"|\bface\s+ca[ií]da\b|\b(?:fala|discurso)\s+(?:enrolad[ao]|arrastad[ao])\b"
+            r"|\bfraqueza\s+s[úu]bita\b"
         ),
         "these are FAST stroke signs",
     ),
@@ -64,6 +68,7 @@ RED_FLAGS: tuple[RedFlag, ...] = (
             r"\b(?:can'?t|cannot|struggling\s+to|unable\s+to)\s+breathe\b"
             r"|\bgasping\s+for\s+air\b|\bsevere\s+shortness\s+of\s+breath\b"
             r"|\bturning\s+blue\b|\blips\s+(?:are\s+)?blue\b"
+            r"|\bfalta\s+de\s+ar\b|\bn[ãa]o\s+consigo\s+respirar\b|\bl[aá]bios?\s+(?:azuis|roxos)\b"
         ),
         "severe breathing difficulty is an emergency",
     ),
@@ -73,6 +78,7 @@ RED_FLAGS: tuple[RedFlag, ...] = (
         _p(
             r"\banaphyla|\bthroat\s+(?:is\s+)?(?:closing|swelling)\b"
             r"|\btongue\s+swelling\b|\bhives?\s+(?:and|with)\s+(?:swelling|breathing)\b"
+            r"|\bgarganta\s+(?:fechando|inchada)\b|\bl[ií]ngua\s+inchada\b"
         ),
         "possible anaphylaxis",
     ),
@@ -82,6 +88,7 @@ RED_FLAGS: tuple[RedFlag, ...] = (
         _p(
             r"\b(?:severe|heavy|uncontrolled|won'?t\s+stop)\s+bleeding\b"
             r"|\bvomiting\s+blood\b|\bcoughing\s+up\s+blood\b|\bblood\s+in\s+(?:my\s+)?stool\b"
+            r"|\bv[oô]mito\s+com\s+sangue\b|\bsangramento\s+(?:forte|incontrol[aá]vel)\b"
         ),
         "significant bleeding",
     ),
@@ -91,7 +98,7 @@ RED_FLAGS: tuple[RedFlag, ...] = (
         _p(
             r"\bworst\s+headache\s+of\s+my\s+life\b|\bthunderclap\s+headache\b"
             r"|\bsudden\s+(?:severe\s+)?headache\b|\bseizure\b|\blost\s+consciousness\b"
-            r"|\bunresponsive\b|\bsudden\s+vision\s+loss\b"
+            r"|\bunresponsive\b|\bsudden\s+vision\s+loss\b|\bconvuls[ãa]o\b"
         ),
         "sudden neurological change",
     ),
@@ -101,6 +108,7 @@ RED_FLAGS: tuple[RedFlag, ...] = (
         _p(
             r"\b(?:kill|harm|hurt)\s+myself\b|\bsuicid|\bend\s+my\s+life\b"
             r"|\bdon'?t\s+want\s+to\s+(?:live|be\s+here)\b|\bno\s+reason\s+to\s+live\b"
+            r"|\bn[ãa]o\s+quero\s+mais\s+viver\b|\bquero\s+me\s+matar\b|\bme\s+machucar\b"
         ),
         "thoughts of self-harm",
     ),
@@ -131,7 +139,10 @@ RED_FLAGS: tuple[RedFlag, ...] = (
     RedFlag(
         "fainting",
         "urgent",
-        _p(r"\bfaint(?:ed|ing)\b|\bpassed\s+out\b|\bblacked\s+out\b"),
+        _p(
+            r"\bfaint(?:ed|ing)\b|\bpassed\s+out\b|\bblacked\s+out\b"
+            r"|\bdesmaiei\b|\bperdi\s+a\s+consci[eê]ncia\b"
+        ),
         "syncope needs assessment",
     ),
 )
@@ -149,6 +160,34 @@ VITAL_LIMITS: dict[str, tuple[float | None, float | None, str, str]] = {
     "body_temperature": (35.0, 40.0, "urgent", "body temperature outside safe range"),
     "respiratory_rate": (8.0, 30.0, "urgent", "respiratory rate outside expected range"),
 }
+
+_NEGATION_BEFORE = re.compile(
+    r"\b(?:no|not|without|denies|deny|negative\s+for|don't\s+have|"
+    r"doesn't\s+have|didn't\s+have|do\s+not\s+have|does\s+not\s+have|"
+    r"did\s+not\s+have)\s+(?:any\s+)?$",
+    re.I,
+)
+_HISTORICAL_CONTEXT = re.compile(
+    r"\b(?:history\s+of|previously|prior\s+episode|last\s+year|last\s+month|"
+    r"last\s+week|\d+\s+(?:years?|months?|weeks?)\s+ago)\b",
+    re.I,
+)
+
+
+def _is_noncurrent(text: str, match: re.Match[str]) -> bool:
+    """Avoid treating an explicitly denied or historical symptom as current."""
+    before = text[max(0, match.start() - 45) : match.start()]
+    after = text[match.end() : match.end() + 45]
+    return bool(_NEGATION_BEFORE.search(before) or _HISTORICAL_CONTEXT.search(before + after))
+
+
+def _current_match(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
+    """Return the first current match, skipping only negated history."""
+    return next(
+        (match for match in pattern.finditer(text) if not _is_noncurrent(text, match)),
+        None,
+    )
+
 
 _EMERGENCY_ADVICE = (
     "Call your local emergency number now, or get to an emergency department. "
@@ -174,7 +213,8 @@ def triage_text(text: str) -> TriageResult:
     level = "none"
     reasons: list[str] = []
     for flag in RED_FLAGS:
-        if flag.pattern.search(text):
+        match = _current_match(flag.pattern, text)
+        if match:
             matched.append(flag.name)
             reasons.append(flag.reason)
             if flag.level == "emergency":
@@ -210,6 +250,8 @@ def triage_observations(observations: Iterable[Observation]) -> TriageResult:
     level = "none"
 
     for obs in observations:
+        if not isfinite(obs.value):
+            continue
         limits = VITAL_LIMITS.get(obs.metric)
         if limits is None:
             continue

@@ -45,13 +45,12 @@ def test_no_tool_can_place_an_order():
         assert forbidden not in names
 
 
-def test_tools_call_dispatches(vault):
+def test_mcp_blocks_vault_writes_without_local_confirmation(vault):
     response = _request(
         "tools/call", {"name": "log_metric", "arguments": {"metric": "weight", "value": 72.5}}
     )
-    assert response["result"]["isError"] is False
-    payload = json.loads(response["result"]["content"][0]["text"])
-    assert payload["ok"] is True
+    assert response["result"]["isError"] is True
+    assert vault.metrics() == {}
 
 
 def test_triage_tool_is_exposed_for_the_client_to_use_first(vault):

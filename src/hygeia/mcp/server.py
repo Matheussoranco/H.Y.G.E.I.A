@@ -155,20 +155,62 @@ def _handle(request: dict[str, Any]) -> dict[str, Any] | None:
     elif method == "tools/call":
         name = params.get("name", "")
         arguments = params.get("arguments") or {}
-        entry = _tools().get(name)
-        if entry is None:
-            return _error(request_id, -32602, f"unknown tool '{name}'")
-        try:
-            output = entry[2](**arguments)
-            text = (
-                output
-                if isinstance(output, str)
-                else json.dumps(output, ensure_ascii=False, default=str, indent=2)
-            )
-            result = {"content": [{"type": "text", "text": text}], "isError": False}
-        except Exception as exc:
-            logger.exception("tool %s failed", name)
-            result = {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}
+        extra_entry = _EXTRA_TOOLS.get(name)
+        if extra_entry is None:
+            from hygeia.tools import build_default_registry
+
+            registry = build_default_registry()
+            tool = registry.get(name)
+            if tool is None or tool.fn is None:
+                return _error(request_id, -32602, f"unknown tool '{name}'")
+            if tool.risk >= 3:
+                result = {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": (
+                                f"error: '{name}' changes the local health vault and is "
+                                "blocked over MCP; perform it through the local CLI or "
+                                "another explicitly confirmed interface"
+                            ),
+                        }
+                    ],
+                    "isError": True,
+                }
+                if request_id is None:
+                    return None
+                return {"jsonrpc": "2.0", "id": request_id, "result": result}
+            try:
+                output = registry.execute(name, arguments)
+                if isinstance(output, str) and output.startswith("error:"):
+                    result = {"content": [{"type": "text", "text": output}], "isError": True}
+                else:
+                    text = (
+                        output
+                        if isinstance(output, str)
+                        else json.dumps(output, ensure_ascii=False, default=str, indent=2)
+                    )
+                    result = {"content": [{"type": "text", "text": text}], "isError": False}
+            except Exception as exc:
+                logger.exception("tool %s failed", name)
+                result = {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}
+        else:
+            entry = extra_entry
+            try:
+                output = entry[2](**arguments)
+                text = (
+                    output
+                    if isinstance(output, str)
+                    else json.dumps(output, ensure_ascii=False, default=str, indent=2)
+                )
+                result = {"content": [{"type": "text", "text": text}], "isError": False}
+            except Exception as exc:
+                logger.exception("tool %s failed", name)
+                result = {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}
+
+        if request_id is None:
+            return None
+        return {"jsonrpc": "2.0", "id": request_id, "result": result}
     elif method in ("notifications/initialized", "notifications/cancelled"):
         return None
     elif method == "ping":

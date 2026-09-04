@@ -44,11 +44,26 @@ def get_experts() -> tuple[Expert, ...]:
     return _PANEL
 
 
-def route(question: str) -> list[tuple[Expert, float]]:
-    """Rank experts by symbolic fitness for a question, best first."""
+def route(question: str, task_kind: str = "ask") -> list[tuple[Expert, float]]:
+    """Rank experts by symbolic fitness, with a conservative learned tie-break."""
     ranked = [(expert, expert.score(question)) for expert in _PANEL]
     ranked = [(expert, score) for expert, score in ranked if score > 0]
-    ranked.sort(key=lambda pair: -pair[1])
+    try:
+        from hygeia.meta import get_meta_learner
+
+        learned = get_meta_learner().stats().get("by_task", {}).get(task_kind, {})
+    except Exception as exc:
+        logger.debug("meta routing unavailable: %s", exc)
+        learned = {}
+
+    def key(pair: tuple[Expert, float]) -> tuple[float, float]:
+        expert, score = pair
+        history = learned.get(f"cycle:{expert.name}", {})
+        # Do not let one lucky cycle override the symbolic topic score.
+        prior = history.get("win_rate", 0.0) if history.get("n", 0) >= 3 else 0.0
+        return -score, -prior
+
+    ranked.sort(key=key)
     return ranked
 
 

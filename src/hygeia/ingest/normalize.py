@@ -10,11 +10,11 @@ remember to — and one of them won't.
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+import math
 from typing import Any
 
 from hygeia.core.metrics import canonical_metric, unit_for
-from hygeia.core.records import Observation, parse_ts
+from hygeia.core.records import Observation, try_parse_ts, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +148,8 @@ def normalize(
         numeric = float(value)
     except (TypeError, ValueError):
         return None
+    if not math.isfinite(numeric):
+        return None
 
     target_unit = unit_for(canonical)
     given = canonical_unit(unit) if unit else target_unit
@@ -155,19 +157,24 @@ def normalize(
     if target_unit and given and canonical_unit(given) != target_unit:
         converted = convert(numeric, given, target_unit)
         if converted is None:
-            # Keep the reading, but record that its unit was not understood —
-            # dropping it would lose data, and silently relabelling it would
-            # corrupt the series.
             logger.debug("unconvertible unit for %s: %s → %s", canonical, given, target_unit)
-            meta = {**(meta or {}), "unconverted_unit": given}
+            # Never put a value into a series whose unit it does not have. A
+            # value of 5 kg is not a valid glucose reading merely because the
+            # metric's canonical unit is mg/dL.
+            return None
         else:
             numeric = converted
+
+    parsed_ts = try_parse_ts(ts) if ts is not None else utc_now()
+    if parsed_ts is None:
+        logger.debug("invalid timestamp for %s: %r", canonical, ts)
+        return None
 
     return Observation(
         metric=canonical,
         value=numeric,
         unit=target_unit or given,
-        ts=parse_ts(ts) if ts is not None else datetime.now(),
+        ts=parsed_ts,
         source=source,
         device=device,
         meta=meta or {},

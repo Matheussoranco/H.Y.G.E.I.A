@@ -31,6 +31,13 @@ def test_registry_reports_bad_arguments():
     assert "bad arguments" in str(registry.execute("needs_x", {"wrong": 1}))
 
 
+def test_registry_requires_confirmation_for_risky_tools():
+    registry = ToolRegistry()
+    registry.register(Tool(name="write", description="", fn=lambda: "changed", risk=3))
+    assert "confirmation" in registry.execute("write")
+    assert registry.execute("write", confirmed=True) == "changed"
+
+
 def test_default_registry_is_populated_and_idempotent():
     first = build_default_registry()
     second = build_default_registry()

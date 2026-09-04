@@ -12,14 +12,17 @@ from hygeia.tools.registry import ToolRegistry, schema
 
 def log_metric(metric: str, value: float, unit: str = "", when: str = "") -> Any:
     """Record one measurement."""
+    from hygeia.core.records import try_parse_ts
     from hygeia.ingest.normalize import normalize
     from hygeia.vault.store import get_vault
 
+    if when and try_parse_ts(when) is None:
+        return {"ok": False, "error": f"invalid timestamp '{when}'"}
     observation = normalize(metric, value, unit, when or datetime.now(), source="manual")
     if observation is None:
         return {
             "ok": False,
-            "error": f"unknown metric '{metric}'",
+            "error": f"invalid metric, value, unit or timestamp for '{metric}'",
             "known": sorted(METRICS)[:30],
         }
     added = get_vault().add_observation(observation)
@@ -94,10 +97,16 @@ def metric_trend(metric: str, days: int = 28) -> Any:
 
 def day_summary(on: str = "") -> Any:
     """Everything recorded on one day."""
-    from hygeia.core.records import parse_ts
+    from hygeia.core.records import try_parse_ts
     from hygeia.vault.timeline import Timeline
 
-    target: date = parse_ts(on).date() if on else date.today()
+    if on:
+        parsed = try_parse_ts(on)
+        if parsed is None:
+            return {"ok": False, "error": f"invalid date '{on}'"}
+        target = parsed.date()
+    else:
+        target = date.today()
     timeline = Timeline()
     events = timeline.day(target)
     totals = timeline.daily_totals(target)
@@ -183,11 +192,14 @@ def read_lab(path: str) -> Any:
 
 def log_meal(description: str, when: str = "") -> Any:
     """Log a meal from a text description."""
-    from hygeia.core.records import parse_ts
+    from hygeia.core.records import try_parse_ts
     from hygeia.vault.store import get_vault
     from hygeia.vision.meal import parse_meal_text
 
-    meal = parse_meal_text(description, parse_ts(when) if when else None)
+    parsed_when = try_parse_ts(when) if when else None
+    if when and parsed_when is None:
+        return {"ok": False, "error": f"invalid timestamp '{when}'"}
+    meal = parse_meal_text(description, parsed_when)
     get_vault().add_meal(meal)
     return {"ok": True, "id": meal.id, "kind": meal.kind, "totals": meal.totals()}
 

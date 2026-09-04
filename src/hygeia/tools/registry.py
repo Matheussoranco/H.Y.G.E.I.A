@@ -73,11 +73,18 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return sorted(self._tools)
 
-    def execute(self, name: str, arguments: dict[str, Any] | None = None) -> Any:
-        """Invoke a tool; return an error string rather than raising."""
+    def execute(
+        self,
+        name: str,
+        arguments: dict[str, Any] | None = None,
+        confirmed: bool = False,
+    ) -> Any:
+        """Invoke a tool, requiring explicit confirmation for writes."""
         tool = self._tools.get(name)
         if tool is None or tool.fn is None:
             return f"error: unknown tool '{name}'"
+        if tool.risk >= 3 and not confirmed:
+            return f"error: tool '{name}' requires explicit confirmation"
         try:
             return tool.fn(**(arguments or {}))
         except TypeError as exc:

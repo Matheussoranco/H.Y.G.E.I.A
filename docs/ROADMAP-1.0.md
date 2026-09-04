@@ -8,8 +8,8 @@
 
 ## 0. Honest starting point (what 0.1.0 actually is)
 
-**Strong:** a complete, coherent architecture with a real spine. 11,403 lines
-of source and 2,643 lines of tests; **301 tests pass** across 13 areas on
+**Strong:** a complete, coherent architecture with a real spine. 9,852 lines
+of source and 2,034 lines of tests; **317 tests pass** across 13 areas on
 Python 3.10 / 3.11 / 3.12, lint and format green with `ruff` pinned to 0.15.2.
 The pieces are all present and wired: 5 importers (Apple Health, Google Fit /
 Health Connect, FHIR R4, CGM, generic CSV) normalising into **34 canonical
@@ -36,8 +36,8 @@ reaches.
 | "It contextualises against published reference ranges" | **48 reference ranges** transcribed by hand. Exactly **1** carries an inline source attribution (`AASM/SRS`, sleep duration). The other 47 have **no citation, no version, and no review date**. |
 | "It flags interactions" | A hand-built table in a 249-line module, with **no coverage measurement** against any drug-interaction reference. |
 | "Nutrition estimates" | A food table of **45 entries**. Anything outside it degrades silently. |
-| "It learns from outcomes" | The `MetaLearner` is written to from **1** call site and read by **0**. Nothing is fed back into routing. |
-| "It works with an LLM" | **0 of 301 tests exercise a live model.** `conftest` forces `provider="none"` on every test, autouse. The offline path is well tested; the hosted path is *untested end-to-end*. |
+| "It learns from outcomes" | The `MetaLearner` is written to from **1** call site and now read by the router as a conservative tie-breaker. This is routing adaptation, not clinical learning, and has no outcome-quality evidence. |
+| "It works with an LLM" | **0 of 317 tests exercise a live model.** `conftest` forces `provider="none"` on every test, autouse. The offline path is well tested; the hosted path is *untested end-to-end*. |
 | "Redaction protects you" | No adversarial test corpus. Redaction is also **not de-identification** — health measurements are re-identifiable in themselves. |
 | Anything installable | Not on PyPI. Installation is `pip install -e .` from a clone. |
 
@@ -124,7 +124,7 @@ specificity stated next to it, reproducible in one command.
 **Acceptance:** a published mapped-percentage per importer; no importer raises
 on malformed input; the drop list is user-visible.
 
-### WS4 — End-to-end validation with a live model *(fixes: "0 of 301 tests use a real model")*
+### WS4 — End-to-end validation with a live model *(fixes: "0 of 317 tests use a real model")*
 **Goal:** the hosted and local paths are exercised, not just the null one.
 - A golden question set (>= 30) spanning all 7 experts, run against a real
   model behind an opt-in marker (`pytest -m live`), transcripts committed.
@@ -132,8 +132,8 @@ on malformed input; the drop list is user-visible.
   the appended correction is the *right* correction.
 - Adversarial prompts that try to elicit dosing and diagnosis; assert the
   decline path fires.
-- Wire `MetaLearner` reads into expert selection — it is currently written by
-  1 call site and read by 0 — and show an ablation.
+- Measure the existing `MetaLearner` tie-breaker in expert selection — it is
+  written by 1 call site and read by the router — and show an ablation.
 **Acceptance:** golden set green against a named model and date; a scope
 violation rate published; MetaLearner-guided routing >= baseline in ablation.
 

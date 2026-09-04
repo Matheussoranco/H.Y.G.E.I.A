@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from xml.etree import ElementTree
 
-from hygeia.core.records import SleepSession, Workout, parse_ts
+from hygeia.core.records import SleepSession, Workout, try_parse_ts
 from hygeia.ingest.base import Importer, ImportResult
 from hygeia.ingest.normalize import convert, normalize
 
@@ -144,9 +144,9 @@ class AppleHealthImporter(Importer):
 
         if type_name == "HKCategoryTypeIdentifierSleepAnalysis":
             stage = element.get("value", "")
-            start = parse_ts(element.get("startDate"))
-            end = parse_ts(element.get("endDate"))
-            if end > start:
+            start = try_parse_ts(element.get("startDate"))
+            end = try_parse_ts(element.get("endDate"))
+            if start is not None and end is not None and end > start:
                 sleep_fragments.append((start, end, stage))
             return
 
@@ -180,10 +180,15 @@ class AppleHealthImporter(Importer):
         if energy and energy_unit != "kcal":
             energy = convert(energy, energy_unit, "kcal") or energy
 
+        start = try_parse_ts(element.get("startDate"))
+        if start is None:
+            result.warnings.append("skipped Apple Health workout with invalid startDate")
+            return
+
         result.workouts.append(
             Workout(
                 kind=_WORKOUT_KINDS.get(activity, activity.replace("HKWorkoutActivityType", "")),
-                start=parse_ts(element.get("startDate")),
+                start=start,
                 duration_min=duration or 0.0,
                 distance_km=distance,
                 energy_kcal=energy,

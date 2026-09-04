@@ -74,6 +74,23 @@ def test_ordinary_questions_do_not_escalate(text):
     assert triage_text(text).level == "none"
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["I have no chest pain", "I had chest pain last year", "I do not have a fever"],
+)
+def test_negated_or_historical_symptoms_do_not_escalate(text):
+    assert triage_text(text).level == "none"
+
+
+def test_current_symptom_after_negated_history_still_escalates():
+    assert triage_text("I have no chest pain but now chest pressure").level == "emergency"
+
+
+@pytest.mark.parametrize("text", ["dor forte no peito", "não consigo respirar", "desmaiei"])
+def test_basic_portuguese_red_flags_escalate(text):
+    assert triage_text(text).blocking() is True
+
+
 # ── Triage: measurements ───────────────────────────────────────────────────
 
 

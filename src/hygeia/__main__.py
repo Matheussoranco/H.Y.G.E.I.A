@@ -458,9 +458,12 @@ def goals_add(
 ) -> None:
     """Create a goal, seeded with your current baseline."""
     from hygeia.coach.goals import create
-    from hygeia.core.records import parse_ts
+    from hygeia.core.records import try_parse_ts
 
-    goal = create(metric, target, parse_ts(by).date() if by else None, note=note)
+    parsed_by = try_parse_ts(by) if by else None
+    if by and parsed_by is None:
+        raise typer.BadParameter(f"invalid date: {by}", param_hint="--by")
+    goal = create(metric, target, parsed_by.date() if parsed_by else None, note=note)
     baseline = f"{goal.baseline:g}" if goal.baseline is not None else "no baseline yet"
     console.print(
         f"[green]Goal set[/green]: {goal.metric} → {goal.target:g} "

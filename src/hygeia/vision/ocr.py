@@ -93,6 +93,31 @@ def image_text(path: str | Path) -> str:
         return ""
 
 
+def pdf_ocr(path: str | Path) -> str:
+    """Run local OCR over scanned PDF pages when both optional tools exist."""
+    try:
+        import fitz
+        import pytesseract
+        from PIL import Image
+    except ImportError:
+        logger.debug("pymupdf/pytesseract/Pillow not installed; cannot OCR scanned PDF")
+        return ""
+
+    try:
+        pages: list[str] = []
+        with fitz.open(str(path)) as document:
+            scale = fitz.Matrix(2, 2)
+            for page in document:
+                pixmap = page.get_pixmap(matrix=scale, alpha=False)
+                image = Image.frombytes("RGB", [pixmap.width, pixmap.height], pixmap.samples)
+                pages.append(pytesseract.image_to_string(image))
+        return "\n".join(pages)
+    except Exception as exc:
+        # A missing tesseract binary raises at call time, not import time.
+        logger.warning("local PDF OCR failed on %s: %s", path, exc)
+        return ""
+
+
 def ocr_text(path: str | Path) -> str:
     """Best available local text extraction for a PDF or image."""
     target = Path(path)
@@ -101,7 +126,7 @@ def ocr_text(path: str | Path) -> str:
         if text.strip():
             return text
         logger.debug("no embedded text in %s; it is probably a scan", target)
-        return ""
+        return pdf_ocr(target)
     if target.suffix.lower() in IMAGE_SUFFIXES:
         return image_text(target)
     try:
@@ -124,7 +149,8 @@ def describe_image(
     no separate failure mode.
     """
     from hygeia.config import settings
-    from hygeia.llm.client import AnthropicClient, get_client
+    from hygeia.llm.client import AnthropicClient, _log_egress, get_client
+    from hygeia.privacy.redact import redact
 
     target = Path(path)
     media_type = _MEDIA_TYPES.get(target.suffix.lower())
@@ -153,11 +179,21 @@ def describe_image(
         logger.warning("could not read %s: %s", target, exc)
         return ""
 
+    sent_prompt = redact(prompt) if settings.privacy.redact_before_egress else prompt
+    sent_system = redact(system) if settings.privacy.redact_before_egress else system
     try:
+        _log_egress(
+            [{"role": "user", "content": prompt}],
+            system,
+            [{"role": "user", "content": sent_prompt}],
+            sent_system,
+            purpose="anthropic vision",
+            extra_characters=len(payload),
+        )
         response = client._sdk().messages.create(
             model=client.model,
             max_tokens=max_tokens,
-            system=system or None,
+            system=sent_system or None,
             messages=[
                 {
                     "role": "user",
@@ -170,7 +206,7 @@ def describe_image(
                                 "data": payload,
                             },
                         },
-                        {"type": "text", "text": prompt},
+                        {"type": "text", "text": sent_prompt},
                     ],
                 }
             ],

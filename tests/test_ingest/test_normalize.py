@@ -69,9 +69,14 @@ def test_normalize_rejects_non_numeric_value():
     assert normalize("weight", "not a number") is None
 
 
-def test_unconvertible_unit_keeps_value_and_flags_it():
-    """Dropping the reading loses data; relabelling it corrupts the series."""
-    observation = normalize("weight", 5.0, "bananas")
-    assert observation is not None
-    assert observation.value == 5.0
-    assert observation.meta["unconverted_unit"] == "bananas"
+def test_unconvertible_unit_is_rejected_instead_of_corrupting_the_series():
+    assert normalize("weight", 5.0, "bananas") is None
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+def test_nonfinite_values_are_rejected(value):
+    assert normalize("weight", value, "kg") is None
+
+
+def test_invalid_timestamp_is_rejected():
+    assert normalize("weight", 70.0, "kg", "not a date") is None

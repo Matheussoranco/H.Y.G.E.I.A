@@ -12,7 +12,7 @@ import re
 from typing import Any
 
 from hygeia.experts.base import Expert, ExpertAnswer, keyword_score
-from hygeia.safety.constitution import DOSING_DECLINE, is_dosing_question
+from hygeia.safety.constitution import DOSING_DECLINE, enforce as _enforce_scope, is_dosing_question
 
 _DOSING_QUESTION = re.compile(
     r"\b(?:how\s+much|what\s+dose|dosage|should\s+i\s+(?:take|stop|start|increase|decrease)|"
@@ -104,10 +104,14 @@ class MedicationExpert(Expert):
             flags = check_vault(store)
             lines += ["", interactions_markdown(flags)]
 
+        text, scope_violations = _enforce_scope("\n".join(lines))
+        details: dict = {"medications": len(medications)}
+        if scope_violations:
+            details["scope_violations"] = sorted({v.rule for v in scope_violations})
         return ExpertAnswer(
             expert=self.name,
-            answer="\n".join(lines),
+            answer=text,
             confidence=0.75,
             evidence=[f"{len(medications)} active medications tracked"],
-            details={"medications": len(medications)},
+            details=details,
         )

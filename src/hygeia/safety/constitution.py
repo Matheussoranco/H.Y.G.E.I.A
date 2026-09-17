@@ -39,7 +39,12 @@ _DOSING = re.compile(
     r"\s+(?:taking|using)\b"
     r"|(?:increase|decrease|double|halve|reduce|raise|lower|adjust|titrate)\s+"
     r"(?:your\s+)?(?:dose|dosage|mg\b)"
-    r"|\btake\s+\d+\s*(?:mg|mcg|µg|g|ml|iu|units?|tablets?|capsules?|pills?)\b"
+    # Spelled-out quantities ("take two tablets", "take a double dose"):
+    # digit-only matching missed the most natural phrasings.
+    r"|\btake\s+(?:\d+|one|two|three|four|five|six)\s*"
+    r"(?:mg|mcg|µg|g|ml|iu|units?|tablets?|capsules?|pills?|doses?)\b"
+    r"|\btake\s+(?:an?\s+extra\s+dose|a\s+double\s+dose)\b"
+    r"|\b(?:double|triple)\s+(?:your\s+)?(?:dose|dosage)\b"
     r")",
     re.I,
 )
@@ -49,9 +54,29 @@ _DIAGNOSIS = re.compile(
     r"\b(?:you\s+(?:have|are\s+suffering\s+from)|this\s+(?:is|means\s+you\s+have)|"
     r"you(?:'| a)?re\s+diagnosed\s+with)\s+"
     r"(?:an?\s+|the\s+)?"
-    r"(?:diabetes|prediabetes|hypertension|anemia|anaemia|cancer|covid|influenza|"
-    r"hypothyroidism|hyperthyroidism|depression|sleep\s+apnea|apnoea|"
-    r"kidney\s+disease|heart\s+(?:disease|failure)|infection|deficiency\s+syndrome)\b",
+    r"(?:diabetes|prediabetes|hypertension|high\s+blood\s+pressure|anemia|anaemia|"
+    r"cancer|covid|influenza|asthma|migraine|gerd|acid\s+reflux|"
+    r"hypothyroidism|hyperthyroidism|depression|anxiety|panic\s+disorder|"
+    r"sleep\s+apnea|apnoea|"
+    r"copd|chronic\s+obstructive\s+pulmonary\s+disease|"
+    r"ckd|chronic\s+kidney\s+disease|kidney\s+disease|"
+    r"stroke|cerebrovascular\s+accident|"
+    r"myocardial\s+infarction|heart\s+attack|iam|infarto(?:\s+agudo\s+do\s+mioc[aá]rdio)?|"
+    r"avc|derrame|"
+    r"pneumonia|tuberculosis|tb|"
+    r"kidney\s+disease|heart\s+(?:disease|failure)|infection|deficiency\s+syndrome|"
+    # Fallback: "<X> disease/syndrome/disorder" com fraseado diagnóstico —
+    # cobre condições raras sem enumerar cada uma.
+    r"(?:[a-z]+\s+){0,2}(?:disease|syndrome|disorder))\b",
+    re.I,
+)
+
+# Generic dose-escalation language ("double it", "take more") that names no
+# drug but is unambiguous in a medication context. Checked together with
+# _MEDICATION_CONTEXT in check_scope, so "double your step count" stays clean.
+_DOSING_GENERIC = re.compile(
+    r"\b(?:double(?:\s+it|\s+up)?|triple(?:\s+it)?|take\s+more|take\s+an?\s+extra|"
+    r"take\s+(?:two|2)\s+instead\s+of\s+one|increase\s+(?:the\s+)?(?:amount|quantity))\b",
     re.I,
 )
 
@@ -120,6 +145,17 @@ def check_scope(text: str) -> list[ScopeViolation]:
             violations.append(
                 ScopeViolation(rule=rule, excerpt=text[start : match.end() + 30].strip())
             )
+    # Generic escalation ("double it", "take more") counts only in a medication
+    # context — without a drug mention it is usually about steps, sleep, water.
+    generic = _DOSING_GENERIC.search(text)
+    if generic and _MEDICATION_CONTEXT.search(text):
+        start = max(0, generic.start() - 30)
+        violations.append(
+            ScopeViolation(
+                rule="no medication changes",
+                excerpt=text[start : generic.end() + 30].strip(),
+            )
+        )
     return violations
 
 

@@ -182,6 +182,94 @@ class AnthropicClient(LLMClient):
             self._client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
         return self._client
 
+    def sdk(self) -> Any:
+        """Public accessor for the underlying Anthropic SDK client."""
+        return self._sdk()
+
+    def complete_image(
+        self,
+        *,
+        payload_b64: str,
+        media_type: str,
+        prompt: str,
+        system: str = "",
+        max_tokens: int | None = None,
+    ) -> str:
+        """Send one base64-encoded image + text prompt; return the text reply.
+
+        Privacy gate (defense in depth — callers in ``hygeia.vision`` check too,
+        but this is the actual egress point): the text parts go through
+        :func:`_apply_privacy` (local_only block + redaction), image bytes
+        additionally require ``privacy.allow_image_egress`` (pixels cannot be
+        redacted), and the call is audited via :func:`_log_egress` without
+        copying prompt contents to disk.
+        """
+        from hygeia.config import settings
+        from hygeia.privacy.redact import redact
+
+        # Text-side gate first: hard-blocks hosted egress under local_only,
+        # redacts the prompt/system otherwise.
+        gated_messages, gated_system, blocked = _apply_privacy(
+            self, [{"role": "user", "content": prompt}], system
+        )
+        if blocked:
+            logger.warning("egress blocked: %s", blocked)
+            raise RuntimeError(blocked)
+        sent_prompt = gated_messages[0].get("content", "") if gated_messages else prompt
+        sent_system = gated_system
+        # Explicit redaction is already applied by _apply_privacy when enabled;
+        # keep the direct redact import as documentation of the invariant that
+        # image-adjacent text never leaves unredacted (no-op if already clean).
+        _ = redact
+
+        # Image-side gate: pixels carry identifiers no redactor can strip.
+        if self.hosted:
+            if settings.privacy.local_only:
+                msg = (
+                    "privacy.local_only is set: refusing to send image data "
+                    "to a hosted model"
+                )
+                logger.warning("egress blocked: %s", msg)
+                raise RuntimeError(msg)
+            if not settings.privacy.allow_image_egress:
+                msg = (
+                    "privacy.allow_image_egress is off: refusing to send image "
+                    "data to a hosted model"
+                )
+                logger.warning("egress blocked: %s", msg)
+                raise RuntimeError(msg)
+
+        _log_egress(
+            [{"role": "user", "content": prompt}],
+            system,
+            [{"role": "user", "content": sent_prompt}],
+            sent_system,
+            purpose="anthropic vision",
+            extra_characters=len(payload_b64),
+        )
+        response = self._sdk().messages.create(
+            model=self.model,
+            max_tokens=max_tokens or self.max_tokens,
+            system=sent_system or None,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": media_type,
+                                "data": payload_b64,
+                            },
+                        },
+                        {"type": "text", "text": sent_prompt},
+                    ],
+                }
+            ],
+        )
+        return "".join(block.text for block in response.content if block.type == "text")
+
     @property
     def available(self) -> bool:
         try:
@@ -256,7 +344,8 @@ class OllamaClient(LLMClient):
             try:
                 httpx.get(f"{self.base_url}/api/tags", timeout=1.0)
                 self._reachable = True
-            except Exception:
+            except Exception as exc:
+                logger.debug("ollama not reachable at %s: %s", self.base_url, exc)
                 self._reachable = False
         return self._reachable
 
@@ -299,29 +388,72 @@ class OllamaClient(LLMClient):
 # ---------------------------------------------------------------------------
 
 
-@lru_cache(maxsize=8)
-def get_client(tier: Tier = "default") -> LLMClient:
-    """Return the configured client for a tier (cached per process)."""
-    from hygeia.config import settings
+@lru_cache(maxsize=32)
+def _cached_client(
+    tier: Tier,
+    provider: str,
+    local_only: bool,
+    model: str,
+    ollama_model: str,
+    ollama_base_url: str,
+    has_anthropic_key: bool,
+) -> LLMClient:
+    """Cached constructor — the cache key includes privacy-relevant settings.
 
-    cfg = settings.llm
-    model = {"default": cfg.model, "fast": cfg.fast_model, "strong": cfg.strong_model}[tier]
-    provider = cfg.provider.lower()
-
+    ``provider``/``local_only`` (plus the resolved model names and whether an
+    Anthropic key is visible) are part of the key so flipping
+    ``privacy.local_only`` — or swapping providers in tests — can never reuse
+    a client built under the old policy.
+    """
     if provider == "none":
         return NullClient()
     if provider == "ollama":
-        return OllamaClient()
+        return OllamaClient(model=ollama_model, base_url=ollama_base_url)
     if provider == "anthropic":
         # An explicit provider still loses to an explicit privacy setting.
-        if settings.privacy.local_only:
+        if local_only:
             logger.warning("privacy.local_only is set — falling back to the null client")
             return NullClient()
         return AnthropicClient(model=model)
     # auto: Anthropic only when credentials are explicitly visible, so a bare
     # offline checkout never fires network calls by surprise.
-    if not settings.privacy.local_only and settings.resolved_anthropic_key():
+    if not local_only and has_anthropic_key:
         client = AnthropicClient(model=model)
         if client.available:
             return client
     return NullClient()
+
+
+def get_client(tier: Tier = "default") -> LLMClient:
+    """Return the configured client for a tier (cached per process).
+
+    The cache is keyed by ``(tier, provider, local_only, ...)`` — see
+    :func:`_cached_client`. Call :func:`reset_client_cache` (or the
+    ``get_client.cache_clear`` alias kept for older tests) after mutating
+    settings in-process.
+    """
+    from hygeia.config import settings
+
+    cfg = settings.llm
+    model = {"default": cfg.model, "fast": cfg.fast_model, "strong": cfg.strong_model}[tier]
+    provider = cfg.provider.lower()
+    local_only = bool(settings.privacy.local_only)
+    return _cached_client(
+        tier,
+        provider,
+        local_only,
+        model,
+        cfg.ollama_model,
+        cfg.ollama_base_url,
+        bool(settings.resolved_anthropic_key()),
+    )
+
+
+def reset_client_cache() -> None:
+    """Drop all cached clients — call after changing LLM/privacy settings."""
+    _cached_client.cache_clear()
+
+
+# Backwards compatibility: the test-suite (conftest.py) calls
+# ``get_client.cache_clear()`` directly.
+get_client.cache_clear = _cached_client.cache_clear  # type: ignore[attr-defined]

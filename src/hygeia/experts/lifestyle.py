@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from hygeia.experts.base import Expert, ExpertAnswer, keyword_score, metric_report
+from hygeia.safety.constitution import enforce as _enforce_scope
 
 
 class SleepExpert(Expert):
@@ -69,12 +70,16 @@ class SleepExpert(Expert):
                 mean_efficiency = sum(efficiencies) / len(efficiencies)
                 parts.append(f"Sleep efficiency averaged {mean_efficiency:.0f}%.")
 
+        text, scope_violations = _enforce_scope(" ".join(parts))
+        details: dict = {"nights": len(sessions)}
+        if scope_violations:
+            details["scope_violations"] = sorted({v.rule for v in scope_violations})
         return ExpertAnswer(
             expert=self.name,
-            answer=" ".join(parts),
+            answer=text,
             confidence=confidence,
             evidence=evidence,
-            details={"nights": len(sessions)},
+            details=details,
         )
 
 
@@ -143,12 +148,16 @@ class ActivityExpert(Expert):
                 confidence=0.25,
             )
 
+        text, scope_violations = _enforce_scope(" ".join(parts))
+        details = {"workouts": len(workouts)}
+        if scope_violations:
+            details["scope_violations"] = sorted({v.rule for v in scope_violations})
         return ExpertAnswer(
             expert=self.name,
-            answer=" ".join(parts),
+            answer=text,
             confidence=confidence,
             evidence=evidence,
-            details={"workouts": len(workouts)},
+            details=details,
         )
 
 
@@ -225,13 +234,17 @@ class NutritionExpert(Expert):
         ]
         lines += [f"- {gap.describe()}" for gap in gaps]
 
+        text, scope_violations = _enforce_scope("\n".join(lines))
+        details = {"logged_days": len(logged_days)}
+        if scope_violations:
+            details["scope_violations"] = sorted({v.rule for v in scope_violations})
         return ExpertAnswer(
             expert=self.name,
-            answer="\n".join(lines),
+            answer=text,
             confidence=0.7 if len(logged_days) >= 5 else 0.5,
             evidence=[
                 f"{len(meals)} meals across {len(logged_days)} days",
                 targets.basis[0],
             ],
-            details={"logged_days": len(logged_days)},
+            details=details,
         )

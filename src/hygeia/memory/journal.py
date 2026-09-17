@@ -12,14 +12,54 @@ of everything you sent to a model is a second copy of your health record.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import os
+import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
 from hygeia.core.records import new_id, utc_now
 
 logger = logging.getLogger(__name__)
+
+
+def _lock_file(f) -> None:
+    """Best-effort exclusive lock (fcntl/POSIX, msvcrt/Windows, nada fora disso)."""
+    with contextlib.suppress(Exception):
+        import fcntl  # noqa: PLC0415 — POSIX only
+
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        return
+    with contextlib.suppress(Exception):
+        import msvcrt  # noqa: PLC0415 — Windows only
+
+        f.seek(0, os.SEEK_END)
+        size = max(f.tell(), 1)
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, size)
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    """Escreve via tmp+rename: leitores nunca veem arquivo meio-escrito."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=path.name + ".", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            _lock_file(f)
+            f.write(text)
+            f.flush()
+            with contextlib.suppress(Exception):
+                os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
 
 
 class Journal:
@@ -31,12 +71,24 @@ class Journal:
 
             path = settings.data_dir() / "journal.json"
         self.path = Path(path)
+        self._lock = threading.RLock()
         self._entries: list[dict[str, Any]] = []
         if self.path.exists():
             try:
                 self._entries = json.loads(self.path.read_text(encoding="utf-8"))
-            except Exception as exc:
-                logger.warning("Could not load journal %s: %s", self.path, exc)
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                # Não engula parse error silencioso: preserva o original
+                # como .corrupt para forense e recomeça vazio.
+                corrupt = self.path.with_name(self.path.name + ".corrupt")
+                with contextlib.suppress(OSError):
+                    os.replace(self.path, corrupt)
+                logger.warning(
+                    "Journal %s ilegível (%s); movido para %s e reiniciado vazio.",
+                    self.path,
+                    exc,
+                    corrupt,
+                )
+                self._entries = []
 
     def add(
         self,
@@ -55,9 +107,10 @@ class Journal:
             "meta": meta or {},
         }
         self._entries.append(entry)
-        self.save()
+        with self._lock:
+            snapshot = json.dumps(self._entries, ensure_ascii=False, indent=2)
+            _atomic_write(self.path, snapshot)
         return entry
-
     def log_egress(self, purpose: str, characters: int, redactions: str = "") -> None:
         """Record that a prompt left the machine — metadata only, never content."""
         from hygeia.config import settings
@@ -102,8 +155,7 @@ class Journal:
         return [entry for _, _, entry in candidates[:limit]]
 
     def save(self) -> Path:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(
-            json.dumps(self._entries, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        with self._lock:
+            snapshot = json.dumps(self._entries, ensure_ascii=False, indent=2)
+            _atomic_write(self.path, snapshot)
         return self.path

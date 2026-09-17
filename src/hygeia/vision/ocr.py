@@ -66,13 +66,13 @@ def pdf_text(path: str | Path) -> str:
     try:
         import fitz
     except ImportError:
-        logger.debug("pymupdf not installed; cannot read PDF text")
+        logger.debug("pymupdf not installed; cannot read PDF text from %s", path)
         return ""
     try:
         with fitz.open(str(path)) as document:
             return "\n".join(page.get_text() for page in document)
-    except Exception as exc:
-        logger.warning("could not read PDF %s: %s", path, exc)
+    except Exception:
+        logger.exception("could not read PDF text from %s", path)
         return ""
 
 
@@ -82,14 +82,14 @@ def image_text(path: str | Path) -> str:
         import pytesseract
         from PIL import Image
     except ImportError:
-        logger.debug("pytesseract/Pillow not installed; cannot OCR locally")
+        logger.debug("pytesseract/Pillow not installed; cannot OCR %s locally", path)
         return ""
     try:
         with Image.open(str(path)) as image:
             return pytesseract.image_to_string(image)
-    except Exception as exc:
+    except Exception:
         # A missing tesseract *binary* raises at call time, not import time.
-        logger.warning("local OCR failed on %s: %s", path, exc)
+        logger.exception("local OCR failed on %s", path)
         return ""
 
 
@@ -100,7 +100,7 @@ def pdf_ocr(path: str | Path) -> str:
         import pytesseract
         from PIL import Image
     except ImportError:
-        logger.debug("pymupdf/pytesseract/Pillow not installed; cannot OCR scanned PDF")
+        logger.debug("pymupdf/pytesseract/Pillow not installed; cannot OCR scanned PDF %s", path)
         return ""
 
     try:
@@ -112,9 +112,9 @@ def pdf_ocr(path: str | Path) -> str:
                 image = Image.frombytes("RGB", [pixmap.width, pixmap.height], pixmap.samples)
                 pages.append(pytesseract.image_to_string(image))
         return "\n".join(pages)
-    except Exception as exc:
+    except Exception:
         # A missing tesseract binary raises at call time, not import time.
-        logger.warning("local PDF OCR failed on %s: %s", path, exc)
+        logger.exception("local PDF OCR failed on %s", path)
         return ""
 
 
@@ -131,7 +131,8 @@ def ocr_text(path: str | Path) -> str:
         return image_text(target)
     try:
         return target.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    except OSError as exc:
+        logger.debug("could not read text file %s: %s", target, exc)
         return ""
 
 
@@ -171,12 +172,17 @@ def describe_image(
 
     client = client or get_client()
     if not isinstance(client, AnthropicClient) or not client.available:
+        logger.debug(
+            "no hosted vision backend available for %s (client=%s)",
+            target,
+            type(client).__name__,
+        )
         return ""
 
     try:
         payload = base64.standard_b64encode(target.read_bytes()).decode("ascii")
-    except OSError as exc:
-        logger.warning("could not read %s: %s", target, exc)
+    except OSError:
+        logger.exception("could not read image bytes from %s", target)
         return ""
 
     sent_prompt = redact(prompt) if settings.privacy.redact_before_egress else prompt
@@ -190,30 +196,15 @@ def describe_image(
             purpose="anthropic vision",
             extra_characters=len(payload),
         )
-        response = client._sdk().messages.create(
-            model=client.model,
+        return client.complete_image(
+            payload_b64=payload,
+            media_type=media_type,
+            prompt=sent_prompt,
+            system=sent_system,
             max_tokens=max_tokens,
-            system=sent_system or None,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": media_type,
-                                "data": payload,
-                            },
-                        },
-                        {"type": "text", "text": sent_prompt},
-                    ],
-                }
-            ],
         )
-        return "".join(block.text for block in response.content if block.type == "text")
-    except Exception as exc:
-        logger.warning("vision call failed for %s: %s", target, exc)
+    except Exception:
+        logger.exception("vision call failed for %s", target)
         return ""
 
 
@@ -227,4 +218,15 @@ def read_document(path: str | Path, prompt: str, system: str = "", client: Any =
     text = ocr_text(path)
     if text.strip():
         return text
-    return describe_image(path, prompt, system=system, client=client)
+    logger.warning(
+        "local text extraction yielded nothing for %s; falling back to hosted "
+        "vision (requires privacy.allow_image_egress)",
+        path,
+    )
+    described = describe_image(path, prompt, system=system, client=client)
+    if not described.strip():
+        logger.warning(
+            "both local extraction and hosted vision yielded nothing for %s",
+            path,
+        )
+    return described

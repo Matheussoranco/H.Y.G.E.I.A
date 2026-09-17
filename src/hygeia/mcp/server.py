@@ -116,6 +116,38 @@ _EXTRA_TOOLS: dict[str, tuple[str, dict[str, Any], Any]] = {
 }
 
 
+# Same risk scale as Tool.risk: 1 = read-only, 3 = writes to the vault,
+# 5 = money or medication. Every extra tool below is read-only or
+# static content, so all sit below the MCP write gate — but they go
+# THROUGH the gate anyway, so a future write-capable extra tool cannot
+# silently bypass it the way these four used to.
+_EXTRA_RISK: dict[str, int] = {
+    "hygeia_ask": 2,  # reads vault + appends an egress-log line to the journal
+    "hygeia_briefing": 1,
+    "hygeia_triage": 1,
+    "hygeia_scope": 1,
+}
+
+
+def _blocked_over_mcp(request_id: Any, name: str) -> dict[str, Any] | None:
+    result = {
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    f"error: '{name}' changes local state and is "
+                    "blocked over MCP; perform it through the local CLI or "
+                    "another explicitly confirmed interface"
+                ),
+            }
+        ],
+        "isError": True,
+    }
+    if request_id is None:
+        return None
+    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
 def _tools() -> dict[str, tuple[str, dict[str, Any], Any]]:
     """Registry tools plus the MCP-specific ones, in one dispatch table."""
     from hygeia.tools import build_default_registry
@@ -164,22 +196,7 @@ def _handle(request: dict[str, Any]) -> dict[str, Any] | None:
             if tool is None or tool.fn is None:
                 return _error(request_id, -32602, f"unknown tool '{name}'")
             if tool.risk >= 3:
-                result = {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": (
-                                f"error: '{name}' changes the local health vault and is "
-                                "blocked over MCP; perform it through the local CLI or "
-                                "another explicitly confirmed interface"
-                            ),
-                        }
-                    ],
-                    "isError": True,
-                }
-                if request_id is None:
-                    return None
-                return {"jsonrpc": "2.0", "id": request_id, "result": result}
+                return _blocked_over_mcp(request_id, name)
             try:
                 output = registry.execute(name, arguments)
                 if isinstance(output, str) and output.startswith("error:"):
@@ -196,6 +213,11 @@ def _handle(request: dict[str, Any]) -> dict[str, Any] | None:
                 result = {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}
         else:
             entry = extra_entry
+            # Risk-gate também vale para as ferramentas MCP-próprias: hoje
+            # todas são leitura (risk < 3), mas uma futura ferramenta de
+            # escrita cairia aqui — e seria bloqueada como as do registry.
+            if _EXTRA_RISK.get(name, 3) >= 3:
+                return _blocked_over_mcp(request_id, name)
             try:
                 output = entry[2](**arguments)
                 text = (

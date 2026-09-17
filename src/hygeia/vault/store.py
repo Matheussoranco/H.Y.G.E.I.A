@@ -10,17 +10,28 @@ Two shapes, chosen for how the data is actually queried:
   timestamp. These are read in small batches and their shape evolves, so
   paying the schema-migration cost for each would buy nothing.
 
-Imports are idempotent: a unique index over (metric, ts, value, source) means
-re-importing the same Apple Health export twice does not double your step
-count — which is otherwise the single most common way a quantified-self
-dataset silently corrupts itself.
+Imports are idempotent: a unique index over (metric, ts, value, source,
+device) means re-importing the same Apple Health export twice does not
+double your step count — which is otherwise the single most common way a
+quantified-self dataset silently corrupts itself.
+
+The same index is also what eats *legitimate* duplicates: two readings that
+agree on every column are treated as one re-imported row. Including
+``device`` narrows that (same value from watch and phone are both kept);
+readings that still collide — same metric, same second, same value, same
+source *and* device — are genuinely indistinguishable at the second
+precision this vault stores, so they stay deduplicated rather than
+double-counted.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import os
 import sqlite3
+import threading
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -57,8 +68,12 @@ CREATE TABLE IF NOT EXISTS observations (
     device  TEXT NOT NULL DEFAULT '',
     meta    TEXT NOT NULL DEFAULT '{}'
 );
-CREATE UNIQUE INDEX IF NOT EXISTS ux_observation
-    ON observations(metric, ts, value, source);
+-- v2 includes device: same value from two devices (watch + phone) is two
+-- readings, not a re-import. The v1 index is dropped so old databases
+-- migrate on open (executescript runs inside the vault lock at init).
+DROP INDEX IF EXISTS ux_observation;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_observation_v2
+    ON observations(metric, ts, value, source, device);
 CREATE INDEX IF NOT EXISTS ix_observation_metric_ts
     ON observations(metric, ts);
 
@@ -198,11 +213,16 @@ class Vault:
 
             path = settings.vault_path()
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self.path))
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with contextlib.suppress(OSError):
+            os.chmod(self.path.parent, 0o700)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
-        self._conn.executescript(SCHEMA)
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.executescript(SCHEMA)
+            self._conn.commit()
 
     # ── Observations ────────────────────────────────────────────────────────
 
@@ -224,15 +244,16 @@ class Vault:
         ]
         if not rows:
             return 0
-        before = self._conn.total_changes
-        self._conn.executemany(
-            "INSERT OR IGNORE INTO observations "
-            "(id, metric, value, unit, ts, source, device, meta) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            rows,
-        )
-        self._conn.commit()
-        return self._conn.total_changes - before
+        with self._lock:
+            before = self._conn.total_changes
+            self._conn.executemany(
+                "INSERT OR IGNORE INTO observations "
+                "(id, metric, value, unit, ts, source, device, meta) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+            self._conn.commit()
+            return self._conn.total_changes - before
 
     def add_observation(self, observation: Observation) -> int:
         return self.add_observations([observation])
@@ -265,8 +286,11 @@ class Vault:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY datetime(ts) ASC"
         if limit:
-            sql += f" LIMIT {int(limit)}"
-        return [self._observation(row) for row in self._conn.execute(sql, params)]
+            sql += " LIMIT ?"
+            params.append(int(limit))
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        return [self._observation(row) for row in rows]
 
     def recent(self, metric: str, days: int = 28) -> list[Observation]:
         """Observations for one metric over the last ``days`` days."""
@@ -274,17 +298,19 @@ class Vault:
 
     def latest(self, metric: str) -> Observation | None:
         """Most recent observation of a metric, or ``None``."""
-        row = self._conn.execute(
-            "SELECT * FROM observations WHERE metric = ? ORDER BY datetime(ts) DESC LIMIT 1",
-            (metric,),
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM observations WHERE metric = ? ORDER BY datetime(ts) DESC LIMIT 1",
+                (metric,),
+            ).fetchone()
         return self._observation(row) if row else None
 
     def metrics(self) -> dict[str, int]:
         """Every metric present, with how many observations each has."""
-        rows = self._conn.execute(
-            "SELECT metric, COUNT(*) AS n FROM observations GROUP BY metric ORDER BY n DESC"
-        )
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT metric, COUNT(*) AS n FROM observations GROUP BY metric ORDER BY n DESC"
+            ).fetchall()
         return {row["metric"]: row["n"] for row in rows}
 
     @staticmethod
@@ -312,11 +338,12 @@ class Vault:
         record_id = data.get("id") or ""
         ts_field = _TS_FIELD.get(kind, "ts")
         ts_value = data.get(ts_field) or datetime.now().isoformat(timespec="seconds")
-        self._conn.execute(
-            "INSERT OR REPLACE INTO documents (id, kind, ts, data) VALUES (?, ?, ?, ?)",
-            (record_id, kind, str(ts_value), json.dumps(data, ensure_ascii=False, default=str)),
-        )
-        self._conn.commit()
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO documents (id, kind, ts, data) VALUES (?, ?, ?, ?)",
+                (record_id, kind, str(ts_value), json.dumps(data, ensure_ascii=False, default=str)),
+            )
+            self._conn.commit()
         return record_id
 
     def put_many(self, kind: str, records: Iterable[Any]) -> int:
@@ -344,10 +371,13 @@ class Vault:
             params.append(_iso(until))
         sql = f"SELECT data FROM documents WHERE {' AND '.join(clauses)} ORDER BY datetime(ts) ASC"
         if limit:
-            sql += f" LIMIT {int(limit)}"
+            sql += " LIMIT ?"
+            params.append(int(limit))
         rebuild = _REBUILD.get(kind)
         out: list[Any] = []
-        for row in self._conn.execute(sql, params):
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        for row in rows:
             try:
                 data = json.loads(row["data"])
                 out.append(rebuild(data) if rebuild else data)
@@ -356,9 +386,10 @@ class Vault:
         return out
 
     def get(self, kind: str, record_id: str) -> Any | None:
-        row = self._conn.execute(
-            "SELECT data FROM documents WHERE kind = ? AND id = ?", (kind, record_id)
-        ).fetchone()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT data FROM documents WHERE kind = ? AND id = ?", (kind, record_id)
+            ).fetchone()
         if row is None:
             return None
         data = json.loads(row["data"])
@@ -366,10 +397,11 @@ class Vault:
         return rebuild(data) if rebuild else data
 
     def delete(self, kind: str, record_id: str) -> bool:
-        cursor = self._conn.execute(
-            "DELETE FROM documents WHERE kind = ? AND id = ?", (kind, record_id)
-        )
-        self._conn.commit()
+        with self._lock:
+            cursor = self._conn.execute(
+                "DELETE FROM documents WHERE kind = ? AND id = ?", (kind, record_id)
+            )
+            self._conn.commit()
         return cursor.rowcount > 0
 
     # ── Typed conveniences ──────────────────────────────────────────────────
@@ -434,41 +466,52 @@ class Vault:
 
     def stats(self) -> dict[str, Any]:
         """Row counts and the observed date span — what ``hygeia info`` shows."""
-        observations = self._conn.execute("SELECT COUNT(*) AS n FROM observations").fetchone()["n"]
-        span = self._conn.execute(
-            "SELECT MIN(datetime(ts)) AS lo, MAX(datetime(ts)) AS hi FROM observations"
-        ).fetchone()
-        kinds = {
-            row["kind"]: row["n"]
-            for row in self._conn.execute("SELECT kind, COUNT(*) AS n FROM documents GROUP BY kind")
-        }
+        with self._lock:
+            observations = self._conn.execute("SELECT COUNT(*) AS n FROM observations").fetchone()[
+                "n"
+            ]
+            span = self._conn.execute(
+                "SELECT MIN(datetime(ts)) AS lo, MAX(datetime(ts)) AS hi FROM observations"
+            ).fetchone()
+            kinds = {
+                row["kind"]: row["n"]
+                for row in self._conn.execute(
+                    "SELECT kind, COUNT(*) AS n FROM documents GROUP BY kind"
+                )
+            }
+            metric_count = len(self.metrics())
         return {
             "path": str(self.path),
             "observations": observations,
-            "metrics": len(self.metrics()),
+            "metrics": metric_count,
             "documents": kinds,
             "first": span["lo"] or "",
             "last": span["hi"] or "",
         }
 
     def close(self) -> None:
-        self._conn.close()
+        with self._lock:
+            self._conn.close()
 
 
 _singleton: Vault | None = None
+_singleton_lock = threading.Lock()
 
 
 def get_vault() -> Vault:
     """Process-wide vault handle (opened lazily)."""
     global _singleton
-    if _singleton is None:
-        _singleton = Vault()
-    return _singleton
+    with _singleton_lock:
+        if _singleton is None:
+            _singleton = Vault()
+        return _singleton
 
 
 def reset_vault() -> None:
     """Drop the cached handle — used by tests and by ``--vault`` overrides."""
     global _singleton
-    if _singleton is not None:
-        _singleton.close()
-    _singleton = None
+    with _singleton_lock:
+        if _singleton is not None:
+            with contextlib.suppress(Exception):
+                _singleton.close()
+        _singleton = None

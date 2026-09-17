@@ -113,7 +113,12 @@ class Settings(BaseSettings):
 
     def data_dir(self) -> Path:
         """Return ``~/.hygeia`` (or the override), creating it if needed."""
-        self.home_dir.mkdir(parents=True, exist_ok=True)
+        import contextlib
+        import os
+
+        self.home_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with contextlib.suppress(OSError):
+            os.chmod(self.home_dir, 0o700)
         return self.home_dir
 
     def vault_path(self) -> Path:

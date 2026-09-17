@@ -36,6 +36,42 @@ _PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
         "[CPF]",
     ),
     (
+        # CPF digitado sem pontuação — exige o rótulo para não devorar
+        # medidas clínicas (11 dígitos corridos fora de contexto são raros,
+        # mas um número solto não prova que seja CPF).
+        "cpf_digits",
+        re.compile(r"\bCPF\s*[:#]?\s*\d{11}\b", re.I),
+        "[CPF]",
+    ),
+    (
+        # RG brasileiro — exige o rótulo; o formato varia por estado.
+        "rg",
+        re.compile(r"\bR\.?\s?G\.?\s*[:#]?\s*\d{1,2}\.?\d{3}\.?\d{3}\s?-?\s?[\dXx]\b", re.I),
+        "[RG]",
+    ),
+    (
+        # CNS / cartão SUS: 15 dígitos. As formas rotuladas rodam primeiro;
+        # a forma nua (última) pega o número mesmo sem rótulo — 15 dígitos
+        # corridos não ocorrem em medidas clínicas.
+        "cns",
+        re.compile(r"\bCNS\s*[:#]?\s*\d{15}\b", re.I),
+        "[CNS]",
+    ),
+    (
+        "sus_card",
+        re.compile(
+            r"\b(?:cart[ãa]o(?:\s+nacional\s+de\s+sa[úu]de)?(?:\s+SUS)?|SUS)"
+            r"\s*(?:n[úu]mero|num|nº|no|#)?\s*[:#]?\s*\d{15}\b",
+            re.I,
+        ),
+        "[SUS]",
+    ),
+    (
+        "cns_bare",
+        re.compile(r"(?<!\d)[12789]\d{14}(?!\d)"),
+        "[CNS]",
+    ),
+    (
         "mrn",
         re.compile(r"\b(?:MRN|Record\s*(?:No|Number|#)|Patient\s*ID)\s*[:#]?\s*[\w-]+", re.I),
         "[MRN]",

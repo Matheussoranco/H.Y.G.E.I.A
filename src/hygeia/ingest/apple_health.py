@@ -14,8 +14,11 @@ from __future__ import annotations
 
 import logging
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import BinaryIO
 from xml.etree import ElementTree
 
 from hygeia.core.records import SleepSession, Workout, try_parse_ts
@@ -77,16 +80,25 @@ def _metric_name(type_name: str) -> str:
     return _EXTRA_ALIASES.get(type_name, type_name)
 
 
-def _open_xml(path: Path):
-    """Yield a file object for export.xml, looking inside a zip if needed."""
+@contextmanager
+def _open_xml(path: Path) -> Iterator[BinaryIO]:
+    """Yield a file object for export.xml, looking inside a zip if needed.
+
+    Both the :class:`zipfile.ZipFile` and the inner member handle are held
+    open for the duration of the ``with`` block and closed on exit — including
+    the error paths — so a zip import can never leak an archive descriptor.
+    """
     if path.suffix.lower() == ".zip":
-        archive = zipfile.ZipFile(path)
-        for name in archive.namelist():
-            if name.endswith("export.xml") and "cda" not in name.lower():
-                return archive.open(name)
-        archive.close()
-        raise FileNotFoundError(f"no export.xml inside {path}")
-    return path.open("rb")
+        with zipfile.ZipFile(path) as archive:
+            for name in archive.namelist():
+                if name.endswith("export.xml") and "cda" not in name.lower():
+                    with archive.open(name) as handle:
+                        yield handle
+                    return
+            raise FileNotFoundError(f"no export.xml inside {path}")
+    else:
+        with path.open("rb") as handle:
+            yield handle
 
 
 class AppleHealthImporter(Importer):
@@ -113,19 +125,17 @@ class AppleHealthImporter(Importer):
         result = ImportResult(source=SOURCE)
         sleep_fragments: list[tuple[datetime, datetime, str]] = []
 
-        stream = _open_xml(Path(path))
-        try:
-            for _, element in ElementTree.iterparse(stream, events=("end",)):
-                if element.tag == "Record":
-                    self._record(element, result, sleep_fragments)
-                elif element.tag == "Workout":
-                    self._workout(element, result)
-                if element.tag in {"Record", "Workout"}:
-                    element.clear()
-        except ElementTree.ParseError as exc:
-            result.warnings.append(f"XML parse stopped early: {exc}")
-        finally:
-            stream.close()
+        with _open_xml(Path(path)) as stream:
+            try:
+                for _, element in ElementTree.iterparse(stream, events=("end",)):
+                    if element.tag == "Record":
+                        self._record(element, result, sleep_fragments)
+                    elif element.tag == "Workout":
+                        self._workout(element, result)
+                    if element.tag in {"Record", "Workout"}:
+                        element.clear()
+            except ElementTree.ParseError as exc:
+                result.warnings.append(f"XML parse stopped early: {exc}")
 
         result.sleep = _assemble_sleep(sleep_fragments)
         return result

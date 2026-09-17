@@ -6,6 +6,7 @@ from typing import Any
 
 from hygeia.core.metrics import canonical_metric
 from hygeia.experts.base import Expert, ExpertAnswer, keyword_score, metric_report
+from hygeia.safety.constitution import enforce as _enforce_scope
 
 _VITAL_WORDS = {
     "heart rate": "heart_rate",
@@ -90,12 +91,16 @@ class VitalsExpert(Expert):
                 prose = f"{prose} {other_prose}"
                 evidence += other_evidence
 
+        prose, scope_violations = _enforce_scope(prose)
+        details: dict = {"metric": metric}
+        if scope_violations:
+            details["scope_violations"] = sorted({v.rule for v in scope_violations})
         return ExpertAnswer(
             expert=self.name,
             answer=prose,
             confidence=confidence,
             evidence=evidence,
-            details={"metric": metric},
+            details=details,
         )
 
 
@@ -176,6 +181,10 @@ class LabsExpert(Expert):
             )
 
         abnormal = latest.abnormal()
+        text, scope_violations = _enforce_scope(text)
+        details = {"panel_id": latest.id}
+        if scope_violations:
+            details["scope_violations"] = sorted({v.rule for v in scope_violations})
         return ExpertAnswer(
             expert=self.name,
             answer=text,
@@ -184,5 +193,5 @@ class LabsExpert(Expert):
                 f"panel collected {latest.collected.isoformat()}",
                 f"{len(latest.results)} results, {len(abnormal)} outside range",
             ],
-            details={"panel_id": latest.id},
+            details=details,
         )

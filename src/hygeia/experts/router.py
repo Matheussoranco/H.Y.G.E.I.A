@@ -114,6 +114,8 @@ def answer(
         expert, _score = ranked[0]
         return expert.answer(question, client, vault)
 
+    from hygeia.safety.constitution import enforce as _enforce_scope
+
     attempted: list[str] = []
     best = ExpertAnswer(expert="none")
     for expert, _score in ranked:
@@ -123,6 +125,19 @@ def answer(
         except Exception as exc:
             logger.warning("expert %s failed: %s", expert.name, exc)
             continue
+        # Scope boundary applies to every expert — vitals, sleep, activity,
+        # nutrition, labs, medication — not just briefing/general. Enforce
+        # centrally so no expert can bypass it by forgetting the call.
+        try:
+            checked, scope_violations = _enforce_scope(candidate.answer)
+            if scope_violations:
+                candidate.answer = checked
+                prior = candidate.details.get("scope_violations", [])
+                candidate.details["scope_violations"] = sorted(
+                    set(prior) | {v.rule for v in scope_violations}
+                )
+        except Exception as exc:
+            logger.warning("scope enforcement failed for %s: %s", expert.name, exc)
         if candidate.confidence > best.confidence:
             best = candidate
         if candidate.confidence >= CONFIDENCE_FLOOR and candidate.answer.strip():

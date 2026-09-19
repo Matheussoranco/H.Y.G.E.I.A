@@ -29,12 +29,12 @@ logger = logging.getLogger(__name__)
 def _lock_file(f) -> None:
     """Best-effort exclusive lock (fcntl/POSIX, msvcrt/Windows, nada fora disso)."""
     with contextlib.suppress(Exception):
-        import fcntl  # noqa: PLC0415 — POSIX only
+        import fcntl
 
         fcntl.flock(f.fileno(), fcntl.LOCK_EX)
         return
     with contextlib.suppress(Exception):
-        import msvcrt  # noqa: PLC0415 — Windows only
+        import msvcrt
 
         f.seek(0, os.SEEK_END)
         size = max(f.tell(), 1)
@@ -45,9 +45,9 @@ def _lock_file(f) -> None:
 def _atomic_write(path: Path, text: str) -> None:
     """Escreve via tmp+rename: leitores nunca veem arquivo meio-escrito."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        dir=str(path.parent), prefix=path.name + ".", suffix=".tmp"
-    )
+    with contextlib.suppress(OSError):
+        os.chmod(path.parent, 0o700)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             _lock_file(f)
@@ -55,7 +55,13 @@ def _atomic_write(path: Path, text: str) -> None:
             f.flush()
             with contextlib.suppress(Exception):
                 os.fsync(f.fileno())
+        with contextlib.suppress(OSError):
+            os.chmod(tmp_name, 0o600)
         os.replace(tmp_name, path)
+        # rename preserva a perm do tmp no destino na maioria dos SOs, mas
+        # garante 0600 no caminho final (journal carrega o mesmo dado do vault).
+        with contextlib.suppress(OSError):
+            os.chmod(path, 0o600)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)
@@ -73,6 +79,10 @@ class Journal:
         self.path = Path(path)
         self._lock = threading.RLock()
         self._entries: list[dict[str, Any]] = []
+        # P0: journal.json carrega notas de saúde — mesmo requisito do vault.db.
+        with contextlib.suppress(OSError):
+            if self.path.exists():
+                os.chmod(self.path, 0o600)
         if self.path.exists():
             try:
                 self._entries = json.loads(self.path.read_text(encoding="utf-8"))
@@ -111,6 +121,7 @@ class Journal:
             snapshot = json.dumps(self._entries, ensure_ascii=False, indent=2)
             _atomic_write(self.path, snapshot)
         return entry
+
     def log_egress(self, purpose: str, characters: int, redactions: str = "") -> None:
         """Record that a prompt left the machine — metadata only, never content."""
         from hygeia.config import settings

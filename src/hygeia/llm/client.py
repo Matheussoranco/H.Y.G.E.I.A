@@ -225,10 +225,7 @@ class AnthropicClient(LLMClient):
         # Image-side gate: pixels carry identifiers no redactor can strip.
         if self.hosted:
             if settings.privacy.local_only:
-                msg = (
-                    "privacy.local_only is set: refusing to send image data "
-                    "to a hosted model"
-                )
+                msg = "privacy.local_only is set: refusing to send image data to a hosted model"
                 logger.warning("egress blocked: %s", msg)
                 raise RuntimeError(msg)
             if not settings.privacy.allow_image_egress:

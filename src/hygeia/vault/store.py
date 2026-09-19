@@ -33,7 +33,7 @@ import os
 import sqlite3
 import threading
 from collections.abc import Iterable
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -218,11 +218,29 @@ class Vault:
             os.chmod(self.path.parent, 0o700)
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
+        # P0: vault.db nascia 0644 (umask) — dados de saúde legíveis por outros
+        # usuários do sistema. Força 0600 após connect (o arquivo só existe
+        # depois do connect) + WAL/SHM criados pelo PRAGMA abaixo.
+        with contextlib.suppress(OSError):
+            os.chmod(self.path, 0o600)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(SCHEMA)
             self._conn.commit()
+        self._secure_aux_files()
+
+    def _secure_aux_files(self) -> None:
+        """Aplica 0600 ao .db e aos auxiliares do WAL (-wal/-shm/-journal).
+
+        O SQLite cria esses arquivos sob umask (0644 típico); como carregam
+        páginas do vault, herdam a mesma exigência de permissão.
+        """
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            with contextlib.suppress(OSError):
+                target = Path(str(self.path) + suffix) if suffix else self.path
+                if target.exists():
+                    os.chmod(target, 0o600)
 
     # ── Observations ────────────────────────────────────────────────────────
 
@@ -294,7 +312,12 @@ class Vault:
 
     def recent(self, metric: str, days: int = 28) -> list[Observation]:
         """Observations for one metric over the last ``days`` days."""
-        return self.observations(metric=metric, since=datetime.now() - timedelta(days=days))
+        # P0: datetime.now() naive local vs. ts persistidos em UTC (ver
+        # records.canonical_ts) — na véspera de DST/fuso a janela deslocava
+        # horas. Todo o vault usa UTC; a comparação no SQLite é textual em Z.
+        return self.observations(
+            metric=metric, since=datetime.now(timezone.utc) - timedelta(days=days)
+        )
 
     def latest(self, metric: str) -> Observation | None:
         """Most recent observation of a metric, or ``None``."""
@@ -337,7 +360,7 @@ class Vault:
         data = to_dict(record)
         record_id = data.get("id") or ""
         ts_field = _TS_FIELD.get(kind, "ts")
-        ts_value = data.get(ts_field) or datetime.now().isoformat(timespec="seconds")
+        ts_value = data.get(ts_field) or datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO documents (id, kind, ts, data) VALUES (?, ?, ?, ?)",

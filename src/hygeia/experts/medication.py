@@ -12,7 +12,8 @@ import re
 from typing import Any
 
 from hygeia.experts.base import Expert, ExpertAnswer, keyword_score
-from hygeia.safety.constitution import DOSING_DECLINE, enforce as _enforce_scope, is_dosing_question
+from hygeia.safety.constitution import DOSING_DECLINE, is_dosing_question
+from hygeia.safety.constitution import enforce as _enforce_scope
 
 _DOSING_QUESTION = re.compile(
     r"\b(?:how\s+much|what\s+dose|dosage|should\s+i\s+(?:take|stop|start|increase|decrease)|"

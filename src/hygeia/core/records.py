@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, tzinfo
 from typing import Any, Literal
 
 
@@ -106,6 +106,43 @@ def parse_ts(value: Any) -> datetime:
     This wrapper remains for older callers that require a concrete datetime.
     """
     return try_parse_ts(value) or utc_now()
+
+
+def parse_date(value: Any) -> date | None:
+    """Parse a date-only value without shifting it across timezones.
+
+    ``parse_ts`` converts to UTC, which moves a local midnight to the previous
+    calendar day east of Greenwich. Calendar facts (a collection date, a
+    medication start) must survive that conversion.
+    """
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        pass
+    for fmt in ("%d/%m/%Y", "%Y/%m/%d", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    parsed = try_parse_ts(value)
+    return parsed.date() if parsed else None
+
+
+def local_ts(value: datetime, tz: tzinfo | None = None) -> datetime:
+    """Render a stored timestamp in ``tz`` (default: local)."""
+    return canonical_ts(value).astimezone(tz)
+
+
+def local_date(value: datetime, tz: tzinfo | None = None) -> date:
+    """Calendar date for a stored timestamp, in ``tz`` (default: local)."""
+    return canonical_ts(value).astimezone(tz).date()
 
 
 # ---------------------------------------------------------------------------

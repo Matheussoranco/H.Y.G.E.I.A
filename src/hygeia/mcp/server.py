@@ -213,9 +213,9 @@ def _handle(request: dict[str, Any]) -> dict[str, Any] | None:
                 result = {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}
         else:
             entry = extra_entry
-            # Risk-gate também vale para as ferramentas MCP-próprias: hoje
-            # todas são leitura (risk < 3), mas uma futura ferramenta de
-            # escrita cairia aqui — e seria bloqueada como as do registry.
+            # The risk gate applies to MCP-native tools too: today they are all
+            # read-only (risk < 3), but a future write tool would land here and
+            # be blocked like the registry tools.
             if _EXTRA_RISK.get(name, 3) >= 3:
                 return _blocked_over_mcp(request_id, name)
             try:

@@ -116,6 +116,9 @@ def test_basket_starts_unapproved_and_needs_explicit_confirmation():
     approve(basket, confirmed=True)
     assert basket.approved is True
 
+    approve(basket, confirmed=True)
+    assert basket.note.count("Approved by the user.") == 1
+
 
 def test_markdown_states_that_nothing_was_ordered():
     basket = build(items=[ShoppingItem(name="bands", est_price=25.0, reason="test")], budget=0.0)

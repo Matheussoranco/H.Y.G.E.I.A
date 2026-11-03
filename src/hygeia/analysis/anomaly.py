@@ -19,7 +19,7 @@ from hygeia.analysis.reference import evaluate
 from hygeia.analysis.stats import mad, median, robust_z, stdev
 from hygeia.analysis.trends import daily_series
 from hygeia.core.metrics import format_value, label_for
-from hygeia.core.records import Observation
+from hygeia.core.records import Observation, local_date
 
 
 @dataclass
@@ -126,7 +126,7 @@ def check_reference(
         latest = vault.latest(name)
         if latest is None:
             continue
-        assessment = evaluate(name, latest.value)
+        assessment = evaluate(name, latest.value, unit=latest.unit)
         if assessment.status in {"low", "high", "borderline"}:
             out.append(
                 OutOfRange(
@@ -135,7 +135,7 @@ def check_reference(
                     status=assessment.status,
                     message=f"{label_for(name)} is {format_value(name, latest.value)} — "
                     f"{assessment.message}",
-                    on=latest.ts.date(),
+                    on=local_date(latest.ts),
                 )
             )
     return out

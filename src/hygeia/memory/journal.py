@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 def _lock_file(f) -> None:
-    """Best-effort exclusive lock (fcntl/POSIX, msvcrt/Windows, nada fora disso)."""
+    """Best-effort exclusive lock (fcntl on POSIX, msvcrt on Windows, nothing elsewhere)."""
     with contextlib.suppress(Exception):
         import fcntl
 
@@ -43,7 +43,7 @@ def _lock_file(f) -> None:
 
 
 def _atomic_write(path: Path, text: str) -> None:
-    """Escreve via tmp+rename: leitores nunca veem arquivo meio-escrito."""
+    """Write via tmp+rename so readers never see a half-written file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
         os.chmod(path.parent, 0o700)
@@ -58,8 +58,9 @@ def _atomic_write(path: Path, text: str) -> None:
         with contextlib.suppress(OSError):
             os.chmod(tmp_name, 0o600)
         os.replace(tmp_name, path)
-        # rename preserva a perm do tmp no destino na maioria dos SOs, mas
-        # garante 0600 no caminho final (journal carrega o mesmo dado do vault).
+        # rename preserves the tmp file's permissions at the destination on most
+        # OSes, but guarantee 0600 on the final path (the journal holds the same
+        # data as the vault).
         with contextlib.suppress(OSError):
             os.chmod(path, 0o600)
     except BaseException:
@@ -79,7 +80,7 @@ class Journal:
         self.path = Path(path)
         self._lock = threading.RLock()
         self._entries: list[dict[str, Any]] = []
-        # P0: journal.json carrega notas de saúde — mesmo requisito do vault.db.
+        # journal.json holds health notes — same requirement as vault.db.
         with contextlib.suppress(OSError):
             if self.path.exists():
                 os.chmod(self.path, 0o600)
@@ -87,13 +88,13 @@ class Journal:
             try:
                 self._entries = json.loads(self.path.read_text(encoding="utf-8"))
             except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-                # Não engula parse error silencioso: preserva o original
-                # como .corrupt para forense e recomeça vazio.
+                # Never swallow a parse error silently: preserve the original as
+                # .corrupt for forensics and restart empty.
                 corrupt = self.path.with_name(self.path.name + ".corrupt")
                 with contextlib.suppress(OSError):
                     os.replace(self.path, corrupt)
                 logger.warning(
-                    "Journal %s ilegível (%s); movido para %s e reiniciado vazio.",
+                    "Journal %s unreadable (%s); moved to %s and restarted empty.",
                     self.path,
                     exc,
                     corrupt,

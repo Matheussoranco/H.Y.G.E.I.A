@@ -177,22 +177,24 @@ def compare(intake: dict[str, float], targets: Targets) -> list[Gap]:
     Sodium is inverted: exceeding the limit is the problem, not falling short.
     """
     pairs = (
-        ("energy", "kcal", intake.get("kcal", 0.0), targets.energy_kcal, "kcal"),
-        ("protein", "protein_g", intake.get("protein_g", 0.0), targets.protein_g, "g"),
-        ("carbohydrate", "carbs_g", intake.get("carbs_g", 0.0), targets.carbs_g, "g"),
-        ("fat", "fat_g", intake.get("fat_g", 0.0), targets.fat_g, "g"),
-        ("fibre", "fiber_g", intake.get("fiber_g", 0.0), targets.fiber_g, "g"),
+        ("energy", "kcal", targets.energy_kcal, "kcal"),
+        ("protein", "protein_g", targets.protein_g, "g"),
+        ("carbohydrate", "carbs_g", targets.carbs_g, "g"),
+        ("fat", "fat_g", targets.fat_g, "g"),
+        ("fibre", "fiber_g", targets.fiber_g, "g"),
     )
-    gaps = [
-        Gap(
-            nutrient=name,
-            target=target,
-            actual=actual,
-            unit=unit,
-            ratio=(actual / target) if target else 0.0,
+    gaps: list[Gap] = []
+    for name, key, target, unit in pairs:
+        actual = intake.get(key, 0.0)
+        gaps.append(
+            Gap(
+                nutrient=name,
+                target=target,
+                actual=actual,
+                unit=unit,
+                ratio=(actual / target) if target else 0.0,
+            )
         )
-        for name, _key, actual, target, unit in pairs
-    ]
     sodium = intake.get("sodium_mg", 0.0)
     gaps.append(
         Gap(

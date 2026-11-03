@@ -42,6 +42,8 @@ _FACTORS: dict[tuple[str, str], float] = {
     ("mile", "km"): 1.609344,
     ("miles", "km"): 1.609344,
     ("m", "km"): 0.001,
+    ("m", "cm"): 100.0,
+    ("cm", "m"): 0.01,
     ("ft", "km"): 0.0003048,
     ("yd", "km"): 0.0009144,
     # Time
@@ -60,6 +62,11 @@ _FACTORS: dict[tuple[str, str], float] = {
     ("cal", "kcal"): 0.001,
     ("j", "kcal"): 0.000239006,
     ("kj", "kcal"): 0.239006,
+    # Per-minute counts: Apple writes both heart rate and respiratory rate in
+    # count/min, so the pair is resolved by the metric's target unit, not by
+    # assuming it is always a pulse.
+    ("count/min", "bpm"): 1.0,
+    ("count/min", "breaths/min"): 1.0,
     # Concentration — glucose only; the factor is analyte-specific because it
     # depends on molar mass, so this pair must never be applied generically.
     ("mmol/l", "mg/dl"): 18.0182,
@@ -96,7 +103,7 @@ _SYNONYMS: dict[str, str] = {
     "mmol/l": "mmol/L",
     "ml/kg/min": "mL/kg/min",
     "breaths/min": "breaths/min",
-    "count/min": "bpm",
+    "count/min": "count/min",
     "score": "score",
 }
 
@@ -154,7 +161,7 @@ def normalize(
     target_unit = unit_for(canonical)
     given = canonical_unit(unit) if unit else target_unit
 
-    if target_unit and given and canonical_unit(given) != target_unit:
+    if target_unit and given and given != target_unit:
         converted = convert(numeric, given, target_unit)
         if converted is None:
             logger.debug("unconvertible unit for %s: %s → %s", canonical, given, target_unit)
@@ -162,8 +169,7 @@ def normalize(
             # value of 5 kg is not a valid glucose reading merely because the
             # metric's canonical unit is mg/dL.
             return None
-        else:
-            numeric = converted
+        numeric = converted
 
     parsed_ts = try_parse_ts(ts) if ts is not None else utc_now()
     if parsed_ts is None:

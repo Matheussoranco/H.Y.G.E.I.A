@@ -229,4 +229,4 @@ def test_image_egress_redacts_text_and_is_audited(tmp_path, monkeypatch):
     sent = calls[0]
     assert "Maria Silva" not in sent["system"]
     assert "Maria Silva" not in sent["messages"][0]["content"][1]["text"]
-    assert Journal().entries(kind="egress")
+    assert len(Journal().entries(kind="egress")) == 1

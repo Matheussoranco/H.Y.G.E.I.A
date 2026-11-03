@@ -21,7 +21,7 @@ from typing import Any
 
 from hygeia.analysis.stats import mad, median, percent_change, theil_sen
 from hygeia.core.metrics import CUMULATIVE_METRICS, format_value, label_for, spec_for
-from hygeia.core.records import Observation
+from hygeia.core.records import Observation, local_date
 
 
 def daily_series(observations: Iterable[Observation]) -> dict[date, float]:
@@ -30,7 +30,7 @@ def daily_series(observations: Iterable[Observation]) -> dict[date, float]:
     metric = ""
     for obs in observations:
         metric = metric or obs.metric
-        buckets.setdefault(obs.ts.date(), []).append(obs.value)
+        buckets.setdefault(local_date(obs.ts), []).append(obs.value)
     cumulative = metric in CUMULATIVE_METRICS
     return {
         day: (sum(values) if cumulative else sum(values) / len(values))
@@ -88,7 +88,7 @@ def trend(
         )
         return result
 
-    reference = (now or datetime.now()).date()
+    reference = local_date(now or datetime.now())
     cutoff = reference - timedelta(days=recent_days)
     recent_values = [v for day, v in series.items() if day > cutoff]
     baseline_values = [v for day, v in series.items() if day <= cutoff]
@@ -130,7 +130,7 @@ def trend(
             result.better = result.direction == "falling"
 
     result.evidence = [
-        f"{result.n_days} days of data over the last {window_days}",
+        f"{result.n_days} days of data over the last {window_days} days",
         f"baseline {format_value(metric, result.baseline)} → "
         f"recent {format_value(metric, result.recent)}",
         f"Theil–Sen slope {result.slope_per_day:+.3g} per day",

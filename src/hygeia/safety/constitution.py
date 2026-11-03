@@ -65,8 +65,8 @@ _DIAGNOSIS = re.compile(
     r"avc|derrame|"
     r"pneumonia|tuberculosis|tb|"
     r"kidney\s+disease|heart\s+(?:disease|failure)|infection|deficiency\s+syndrome|"
-    # Fallback: "<X> disease/syndrome/disorder" com fraseado diagnóstico —
-    # cobre condições raras sem enumerar cada uma.
+    # Fallback: "<X> disease/syndrome/disorder" with diagnostic phrasing —
+    # covers rare conditions without enumerating each one.
     r"(?:[a-z]+\s+){0,2}(?:disease|syndrome|disorder))\b",
     re.I,
 )
@@ -159,13 +159,20 @@ def check_scope(text: str) -> list[ScopeViolation]:
     return violations
 
 
+_CORRECTION_MARKER = "> **Out of scope ("
+
+
 def enforce(text: str) -> tuple[str, list[ScopeViolation]]:
     """Return ``text`` with a correction appended when it oversteps.
 
     The original wording is kept rather than deleted: silently rewriting a
     model's clinical claim hides the failure from the user *and* from anyone
     reading the logs. Making the overstep visible is the safer behaviour.
+    Idempotent: text that already carries a correction is returned untouched,
+    so expert-level and router-level enforcement cannot stack two notices.
     """
+    if _CORRECTION_MARKER in text:
+        return text, []
     violations = check_scope(text)
     if not violations:
         return text, []

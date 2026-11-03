@@ -154,6 +154,52 @@ def test_timeline_excludes_raw_observations_by_default(vault, series):
     assert timeline.events(include_observations=True) != []
 
 
+def test_timeline_sorts_lab_events_with_timezone_aware_events(vault):
+    """A date-only lab panel must not compare as a naive datetime."""
+    vault.add_meal(Meal(kind="lunch", items=[FoodItem(name="rice", kcal=200)]))
+    vault.add_lab_panel(
+        LabPanel(collected=date.today(), results=[LabResult(analyte="HbA1c", value=5.4)])
+    )
+    events = Timeline(vault).events()
+    assert {event.kind for event in events} == {"meal", "lab"}
+    assert all(event.ts.tzinfo is not None for event in events)
+
+
+def test_timeline_day_includes_a_panel_collected_today(vault):
+    vault.add_lab_panel(
+        LabPanel(collected=date.today(), results=[LabResult(analyte="HbA1c", value=5.4)])
+    )
+    assert any(event.kind == "lab" for event in Timeline(vault).day(date.today()))
+
+
+def test_timeline_markdown_renders_local_time(vault):
+    when = datetime.now().replace(hour=13, minute=5, second=0, microsecond=0)
+    vault.add_meal(Meal(ts=when, kind="lunch", items=[FoodItem(name="rice", kcal=200)]))
+    text = Timeline(vault).markdown(on=when.date())
+    assert "13:05" in text
+
+
+def test_reopening_migrates_date_only_document_timestamps(tmp_path):
+    from hygeia.vault.store import Vault
+
+    path = tmp_path / "legacy.db"
+    first = Vault(path)
+    first.add_lab_panel(
+        LabPanel(collected=date.today(), results=[LabResult(analyte="HbA1c", value=5.4)])
+    )
+    first._conn.execute("UPDATE documents SET ts = ?", (date.today().isoformat(),))
+    first._conn.commit()
+    first.close()
+
+    reopened = Vault(path)
+    try:
+        row = reopened._conn.execute("SELECT ts FROM documents").fetchone()
+        assert row["ts"].endswith("Z")
+        assert any(event.kind == "lab" for event in Timeline(reopened).day(date.today()))
+    finally:
+        reopened.close()
+
+
 def test_daily_totals(vault):
     now = datetime.now()
     vault.add_observations(

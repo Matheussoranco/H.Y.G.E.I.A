@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from hygeia.analysis.anomaly import scan as scan_anomalies
 from hygeia.analysis.trends import trends_for
 from hygeia.core.metrics import format_value, label_for
-from hygeia.core.records import Insight
+from hygeia.core.records import Insight, local_date
 
 logger = logging.getLogger(__name__)
 
@@ -153,7 +154,7 @@ def from_nutrition(vault: Any = None, days: int = 7) -> list[Insight]:
     meals = vault.meals(since=datetime.now() - timedelta(days=days))
     if not meals:
         return []
-    logged_days = {meal.ts.date() for meal in meals}
+    logged_days = {local_date(meal.ts) for meal in meals}
     if not logged_days:
         return []
 
@@ -200,12 +201,19 @@ def build(vault: Any = None, days: int | None = None, limit: int = 10) -> list[I
 
         vault = get_vault()
 
+    producers = (
+        partial(from_trends, vault, days),
+        partial(from_anomalies, vault, days),
+        partial(from_medications, vault),
+        partial(from_nutrition, vault),
+    )
+
     insights: list[Insight] = []
-    for source in (from_trends, from_anomalies, from_medications, from_nutrition):
+    for produce in producers:
         try:
-            insights += source(vault) if source is not from_trends else source(vault, days)
+            insights += produce()
         except Exception as exc:
-            logger.warning("insight source %s failed: %s", source.__name__, exc)
+            logger.warning("insight source %s failed: %s", produce.func.__name__, exc)
 
     insights.sort(key=lambda i: (_SEVERITY_RANK.get(i.severity, 3), -i.confidence))
     return insights[:limit]

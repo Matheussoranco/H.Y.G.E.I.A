@@ -74,10 +74,10 @@ def derive_observations(result: ImportResult) -> list[Observation]:
     """
     out: list[Observation] = []
 
-    def emit(metric: str, value: Any, when: Any, source: str) -> None:
+    def emit(metric: str, value: Any, when: Any, source: str, unit: str = "") -> None:
         if value is None:
             return
-        observation = normalize(metric, value, ts=when, source=source)
+        observation = normalize(metric, value, unit, ts=when, source=source)
         if observation is not None:
             out.append(observation)
 
@@ -103,7 +103,7 @@ def derive_observations(result: ImportResult) -> list[Observation]:
 
     for panel in result.labs:
         for entry in panel.results:
-            emit(entry.analyte, entry.value, panel.collected, panel.source)
+            emit(entry.analyte, entry.value, panel.collected, panel.source, entry.unit)
 
     return out
 

@@ -51,6 +51,15 @@ def test_partial_adherence_is_reported_honestly():
     assert report.good() is False
 
 
+def test_adherence_rate_never_exceeds_one():
+    """Extra recorded doses are not more than full adherence."""
+    today = date(2026, 3, 30)
+    medication = Medication(id="med_1", name="x", schedule=["08:00"], started=today)
+    report = adherence(medication, _doses("med_1", 5, 1, today), days=30, today=today)
+    assert report.taken == 5 and report.expected == 1
+    assert report.rate == 1.0
+
+
 def test_adherence_only_counts_days_the_medication_was_active():
     """Adding a medication today must not report a month of missed doses."""
     today = date(2026, 3, 30)

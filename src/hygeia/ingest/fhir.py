@@ -22,7 +22,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from hygeia.core.records import LabPanel, LabResult, try_parse_ts
+from hygeia.core.records import LabPanel, LabResult, local_date, try_parse_ts
 from hygeia.ingest.base import Importer, ImportResult
 from hygeia.ingest.normalize import normalize
 
@@ -216,7 +216,7 @@ class FHIRImporter(Importer):
         if parsed_when is None:
             result.warnings.append("skipped FHIR lab result with invalid effective date")
             return
-        collected = parsed_when.date()
+        collected = local_date(parsed_when)
         performer = resource.get("performer") or []
         lab_name = ""
         if performer and isinstance(performer[0], dict):

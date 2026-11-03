@@ -36,23 +36,23 @@ _PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
         "[CPF]",
     ),
     (
-        # CPF digitado sem pontuação — exige o rótulo para não devorar
-        # medidas clínicas (11 dígitos corridos fora de contexto são raros,
-        # mas um número solto não prova que seja CPF).
+        # Unpunctuated CPF — requires the label so it cannot consume clinical
+        # measurements (11 bare digits are rare out of context, but a loose
+        # number does not prove it is a CPF).
         "cpf_digits",
         re.compile(r"\bCPF\s*[:#]?\s*\d{11}\b", re.I),
         "[CPF]",
     ),
     (
-        # RG brasileiro — exige o rótulo; o formato varia por estado.
+        # Brazilian RG — requires the label; the format varies by state.
         "rg",
         re.compile(r"\bR\.?\s?G\.?\s*[:#]?\s*\d{1,2}\.?\d{3}\.?\d{3}\s?-?\s?[\dXx]\b", re.I),
         "[RG]",
     ),
     (
-        # CNS / cartão SUS: 15 dígitos. As formas rotuladas rodam primeiro;
-        # a forma nua (última) pega o número mesmo sem rótulo — 15 dígitos
-        # corridos não ocorrem em medidas clínicas.
+        # CNS / SUS card: 15 digits. Labelled forms run first; the bare form
+        # (last) catches the number without a label — 15 consecutive digits do
+        # not occur in clinical measurements.
         "cns",
         re.compile(r"\bCNS\s*[:#]?\s*\d{15}\b", re.I),
         "[CNS]",

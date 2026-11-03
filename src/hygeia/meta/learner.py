@@ -16,9 +16,10 @@ import logging
 import os
 import sqlite3
 import threading
-from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from hygeia.core.records import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ class MetaLearner:
                 "INSERT INTO outcomes (ts, task_kind, strategy, success, duration_s) "
                 "VALUES (?, ?, ?, ?, ?)",
                 (
-                    datetime.now().isoformat(timespec="seconds"),
+                    utc_now().isoformat(timespec="seconds"),
                     task_kind,
                     strategy,
                     int(bool(success)),

@@ -186,6 +186,15 @@ def test_enforce_is_a_no_op_on_clean_text():
     assert corrected == text and violations == []
 
 
+def test_enforce_is_idempotent():
+    """Expert and router both enforce; stacking corrections would double the notice."""
+    corrected, _ = enforce("You should stop taking your statin.")
+    again, violations = enforce(corrected)
+    assert again == corrected
+    assert violations == []
+    assert corrected.count("Out of scope") == 1
+
+
 def test_disclaimer_is_added_once():
     once = with_disclaimer("Your steps are up.")
     assert DISCLAIMER in once

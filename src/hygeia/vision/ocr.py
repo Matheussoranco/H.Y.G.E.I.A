@@ -150,8 +150,7 @@ def describe_image(
     no separate failure mode.
     """
     from hygeia.config import settings
-    from hygeia.llm.client import AnthropicClient, _log_egress, get_client
-    from hygeia.privacy.redact import redact
+    from hygeia.llm.client import AnthropicClient, get_client
 
     target = Path(path)
     media_type = _MEDIA_TYPES.get(target.suffix.lower())
@@ -185,22 +184,12 @@ def describe_image(
         logger.exception("could not read image bytes from %s", target)
         return ""
 
-    sent_prompt = redact(prompt) if settings.privacy.redact_before_egress else prompt
-    sent_system = redact(system) if settings.privacy.redact_before_egress else system
     try:
-        _log_egress(
-            [{"role": "user", "content": prompt}],
-            system,
-            [{"role": "user", "content": sent_prompt}],
-            sent_system,
-            purpose="anthropic vision",
-            extra_characters=len(payload),
-        )
         return client.complete_image(
             payload_b64=payload,
             media_type=media_type,
-            prompt=sent_prompt,
-            system=sent_system,
+            prompt=prompt,
+            system=system,
             max_tokens=max_tokens,
         )
     except Exception:

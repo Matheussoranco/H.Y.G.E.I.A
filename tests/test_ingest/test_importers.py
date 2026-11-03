@@ -6,14 +6,18 @@ Every fixture here is invented. No real health data appears in this repository.
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import pytest
 
-from hygeia.ingest import detect, ingest_file, load
+from hygeia.core.records import LabPanel, LabResult
+from hygeia.ingest import derive_observations, detect, ingest_file, load
 from hygeia.ingest.apple_health import AppleHealthImporter
+from hygeia.ingest.base import ImportResult
 from hygeia.ingest.cgm import CGMImporter
 from hygeia.ingest.csv_import import CSVImporter
 from hygeia.ingest.fhir import FHIRImporter
+from hygeia.ingest.google_fit import GoogleFitImporter
 
 APPLE_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <HealthData locale="en_GB">
@@ -126,6 +130,19 @@ def test_csv_reports_unrecognised_columns(tmp_path):
     assert "mystery_column" in result.unknown_types
 
 
+def test_csv_handles_quoted_newlines(tmp_path):
+    path = _write(
+        tmp_path,
+        "notes.csv",
+        'timestamp,metric,value,unit,note\n'
+        '2026-03-01T08:00:00,steps,8000,count,"first\nsecond"\n'
+        "2026-03-01T09:00:00,weight,70,kg,ok\n",
+    )
+    result = CSVImporter().load(path)
+    assert len(result.observations) == 2
+    assert {o.metric for o in result.observations} == {"steps", "weight"}
+
+
 # ── CGM ────────────────────────────────────────────────────────────────────
 
 
@@ -169,6 +186,89 @@ def test_nightscout_json(tmp_path):
     result = CGMImporter().load(path)
     assert result.observations[0].metric == "glucose"
     assert result.observations[0].value == 104.0
+
+
+def test_cgm_handles_quoted_newlines(tmp_path):
+    path = _write(
+        tmp_path,
+        "dexcom.csv",
+        'Timestamp (YYYY-MM-DDThh:mm:ss),Glucose Value (mg/dL),Note\n'
+        '2026-03-01T08:00:00,110,"first\nsecond"\n'
+        "2026-03-01T08:05:00,115,ok\n",
+    )
+    result = CGMImporter().load(path)
+    assert [o.value for o in result.observations] == [110.0, 115.0]
+
+
+# ── Google Fit / Health Connect ────────────────────────────────────────────
+
+
+def test_health_connect_unwraps_quantity_objects(tmp_path):
+    records = [
+        {
+            "recordType": "BloodGlucoseRecord",
+            "level": {"inMilligramsPerDeciliter": 90},
+            "time": "2026-03-01T08:00:00Z",
+        },
+        {
+            "recordType": "BodyTemperatureRecord",
+            "temperature": {"inCelsius": 37.2},
+            "time": "2026-03-01T08:00:00Z",
+        },
+        {
+            "recordType": "HydrationRecord",
+            "volume": {"inLiters": 0.5},
+            "time": "2026-03-01T08:00:00Z",
+        },
+        {
+            "recordType": "DistanceRecord",
+            "distance": {"inMeters": 1500},
+            "time": "2026-03-01T08:00:00Z",
+        },
+        {
+            "recordType": "ActiveCaloriesBurnedRecord",
+            "energy": {"inKilocalories": 120},
+            "time": "2026-03-01T08:00:00Z",
+        },
+        {
+            "recordType": "WeightRecord",
+            "weight": {"inKilograms": 70},
+            "time": "2026-03-01T08:00:00Z",
+        },
+        {
+            "recordType": "HeartRateRecord",
+            "samples": [{"beatsPerMinute": 72, "time": "2026-03-01T08:00:00Z"}],
+        },
+    ]
+    path = _write(tmp_path, "health_connect.json", json.dumps(records))
+    result = GoogleFitImporter().load(path)
+    by_metric = {o.metric: o for o in result.observations}
+
+    assert by_metric["glucose"].value == 90.0
+    assert by_metric["body_temperature"].value == pytest.approx(37.2)
+    assert by_metric["water"].value == pytest.approx(0.5)
+    assert by_metric["distance"].value == pytest.approx(1.5)
+    assert by_metric["active_energy"].value == pytest.approx(120.0)
+    assert by_metric["weight"].value == pytest.approx(70.0)
+    assert by_metric["heart_rate"].value == pytest.approx(72.0)
+
+
+def test_derived_lab_observations_keep_their_units():
+    result = ImportResult(source="fhir")
+    result.labs = [
+        LabPanel(
+            collected=date(2026, 2, 20),
+            results=[
+                LabResult(analyte="Glucose", value=5.5, unit="mmol/L"),
+                LabResult(analyte="Sodium", value=140, unit="mmol/L"),
+            ],
+        )
+    ]
+    by_metric = {o.metric: o for o in derive_observations(result)}
+
+    assert by_metric["glucose"].value == pytest.approx(99.1, abs=0.1)
+    assert by_metric["glucose"].unit == "mg/dL"
+    assert "sodium" not in by_metric
 
 
 # ── FHIR ───────────────────────────────────────────────────────────────────

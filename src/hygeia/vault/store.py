@@ -51,6 +51,7 @@ from hygeia.core.records import (
     Symptom,
     Workout,
     canonical_ts,
+    parse_date,
     parse_ts,
     to_dict,
 )
@@ -94,15 +95,17 @@ def _iso(value: datetime | date | str | None) -> str:
         return canonical_ts(value).isoformat(timespec="seconds").replace("+00:00", "Z")
     if isinstance(value, date):
         return _iso(datetime(value.year, value.month, value.day))
+    if isinstance(value, str) and len(value.strip()) == 10:
+        parsed = parse_date(value)
+        if parsed is not None:
+            return _iso(parsed)
     return str(value)
 
 
 def _opt_date(value: Any) -> date | None:
     if not value:
         return None
-    if isinstance(value, date) and not isinstance(value, datetime):
-        return value
-    return parse_ts(value).date()
+    return parse_date(value)
 
 
 # ---------------------------------------------------------------------------
@@ -218,23 +221,33 @@ class Vault:
             os.chmod(self.path.parent, 0o700)
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
-        # P0: vault.db nascia 0644 (umask) — dados de saúde legíveis por outros
-        # usuários do sistema. Força 0600 após connect (o arquivo só existe
-        # depois do connect) + WAL/SHM criados pelo PRAGMA abaixo.
+        # vault.db was created 0644 (umask), leaving health data readable by
+        # other users on the machine. Force 0600 after connect (the file only
+        # exists after connect) plus the WAL/SHM files created by the PRAGMA.
         with contextlib.suppress(OSError):
             os.chmod(self.path, 0o600)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(SCHEMA)
+            self._migrate_document_dates()
             self._conn.commit()
         self._secure_aux_files()
 
-    def _secure_aux_files(self) -> None:
-        """Aplica 0600 ao .db e aos auxiliares do WAL (-wal/-shm/-journal).
+    def _migrate_document_dates(self) -> None:
+        rows = self._conn.execute(
+            "SELECT id, ts FROM documents WHERE length(ts) = 10"
+        ).fetchall()
+        for row in rows:
+            self._conn.execute(
+                "UPDATE documents SET ts = ? WHERE id = ?", (_iso(row["ts"]), row["id"])
+            )
 
-        O SQLite cria esses arquivos sob umask (0644 típico); como carregam
-        páginas do vault, herdam a mesma exigência de permissão.
+    def _secure_aux_files(self) -> None:
+        """Apply 0600 to the .db and its WAL auxiliaries (-wal/-shm/-journal).
+
+        SQLite creates those files under umask (typically 0644); because they
+        carry vault pages, they inherit the same permission requirement.
         """
         for suffix in ("", "-wal", "-shm", "-journal"):
             with contextlib.suppress(OSError):
@@ -312,9 +325,9 @@ class Vault:
 
     def recent(self, metric: str, days: int = 28) -> list[Observation]:
         """Observations for one metric over the last ``days`` days."""
-        # P0: datetime.now() naive local vs. ts persistidos em UTC (ver
-        # records.canonical_ts) — na véspera de DST/fuso a janela deslocava
-        # horas. Todo o vault usa UTC; a comparação no SQLite é textual em Z.
+        # datetime.now() is naive local while persisted ts values are UTC (see
+        # records.canonical_ts) — around a DST/timezone boundary the window
+        # shifted by hours. The whole vault uses UTC; SQLite compares text in Z.
         return self.observations(
             metric=metric, since=datetime.now(timezone.utc) - timedelta(days=days)
         )
@@ -360,11 +373,14 @@ class Vault:
         data = to_dict(record)
         record_id = data.get("id") or ""
         ts_field = _TS_FIELD.get(kind, "ts")
-        ts_value = data.get(ts_field) or datetime.now(timezone.utc).isoformat(timespec="seconds")
+        ts_value = getattr(record, ts_field, None)
+        if ts_value is None:
+            ts_value = data.get(ts_field)
+        ts_text = _iso(ts_value) or datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._lock:
             self._conn.execute(
                 "INSERT OR REPLACE INTO documents (id, kind, ts, data) VALUES (?, ?, ?, ?)",
-                (record_id, kind, str(ts_value), json.dumps(data, ensure_ascii=False, default=str)),
+                (record_id, kind, ts_text, json.dumps(data, ensure_ascii=False, default=str)),
             )
             self._conn.commit()
         return record_id

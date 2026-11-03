@@ -14,10 +14,9 @@ to check out.
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
-from hygeia.core.records import Basket, ShoppingItem
+from hygeia.core.records import Basket, ShoppingItem, local_ts
 
 _URGENCY_ORDER = {"now": 0, "this_week": 1, "this_month": 2, "whenever": 3}
 
@@ -92,7 +91,7 @@ def approve(basket: Basket, confirmed: bool = False) -> Basket:
     The redundant flag is intentional: it makes an accidental ``approve(basket)``
     in a script a no-op rather than a silent authorisation.
     """
-    if confirmed:
+    if confirmed and not basket.approved:
         basket.approved = True
         basket.note = (basket.note + " Approved by the user.").strip()
     return basket
@@ -108,7 +107,7 @@ def markdown(basket: Basket) -> str:
         )
 
     lines = [
-        f"## Proposed basket — {basket.created.strftime('%Y-%m-%d')}",
+        f"## Proposed basket — {local_ts(basket.created).strftime('%Y-%m-%d')}",
         "",
         f"_{len(basket.items)} item(s). Nothing here has been ordered._",
         "",
@@ -174,5 +173,4 @@ def save(basket: Basket, vault: Any = None) -> str:
         from hygeia.vault.store import get_vault
 
         vault = get_vault()
-    basket.created = basket.created or datetime.now()
     return vault.put("basket", basket)

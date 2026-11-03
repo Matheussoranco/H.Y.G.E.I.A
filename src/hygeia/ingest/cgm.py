@@ -10,6 +10,7 @@ so the unit is read from the column header rather than assumed.
 from __future__ import annotations
 
 import csv
+import io
 import json
 import logging
 from pathlib import Path
@@ -92,7 +93,7 @@ class CGMImporter(Importer):
             result.warnings.append(f"could not read {path}: {exc}")
             return result
 
-        lines = text.splitlines()
+        lines = text.splitlines(keepends=True)
         # Libre exports put a title line above the real header.
         start = 0
         for index, line in enumerate(lines[:5]):
@@ -100,7 +101,7 @@ class CGMImporter(Importer):
                 start = index
                 break
 
-        reader = csv.DictReader(lines[start:])
+        reader = csv.DictReader(io.StringIO("".join(lines[start:])))
         header = [h for h in (reader.fieldnames or []) if h]
         if not header:
             result.warnings.append("no header row found")

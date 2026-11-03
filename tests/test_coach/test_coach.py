@@ -92,6 +92,18 @@ def test_insights_pick_up_a_material_trend(vault, series):
     assert any("resting heart rate" in i.title.lower() for i in insights)
 
 
+def test_insight_build_forwards_the_window_to_anomaly_scan(vault, monkeypatch):
+    seen: dict[str, int | None] = {}
+
+    def fake_scan(vault=None, days=None):
+        seen["days"] = days
+        return {"personal": [], "reference": []}
+
+    monkeypatch.setattr("hygeia.coach.insights.scan_anomalies", fake_scan)
+    build_insights(vault, days=42)
+    assert seen["days"] == 42
+
+
 def test_insights_flag_a_refill(vault):
     vault.add_medication(
         Medication(name="metformin", schedule=["08:00"], units_per_dose=1, quantity_on_hand=3)
@@ -193,6 +205,13 @@ def test_weekly_briefing_reports_daily_averages(vault, series):
     assert "Daily average" in briefing.markdown
     # Seven days of 7000 steps is 7000/day, not 49000.
     assert briefing.metrics["steps"] == pytest.approx(7000, rel=0.01)
+
+
+def test_weekly_briefing_averages_over_days_with_data(vault, series):
+    vault.add_observations(series("steps", [6000] * 3, unit="count"))
+    briefing = weekly(vault)
+    # Three recorded days of 6000 steps is 6000/day, not 18000/7.
+    assert briefing.metrics["steps"] == pytest.approx(6000, rel=0.01)
 
 
 def test_briefing_on_empty_vault_is_still_valid(vault):

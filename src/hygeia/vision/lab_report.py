@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from hygeia.analysis.reference import LAB_RANGES, range_for
-from hygeia.core.records import LabPanel, LabResult, parse_ts
+from hygeia.core.records import LabPanel, LabResult, parse_date
 from hygeia.llm.prompts import VISION_SYSTEM
 from hygeia.llm.structured import coerce_float, extract_json_list
 from hygeia.vision.ocr import ocr_text, read_document
@@ -69,13 +69,27 @@ def _number(text: str) -> float:
     return float(cleaned)
 
 
+# Printed spellings that contain another analyte's name but mean something
+# else: "Haemoglobin A1c" would otherwise match haemoglobin.
+_ANALYTE_ALIASES: dict[str, str] = {
+    "haemoglobin a1c": "hba1c",
+    "hemoglobin a1c": "hba1c",
+    "glycated haemoglobin": "hba1c",
+    "glycated hemoglobin": "hba1c",
+    "glycosylated haemoglobin": "hba1c",
+    "glycosylated hemoglobin": "hba1c",
+}
+
+
 def _canonical_analyte(name: str) -> str:
     """Match a printed analyte name to the one HYGEIA uses, if it knows it."""
     cleaned = " ".join(name.strip().strip(":").split())
     key = cleaned.casefold()
+    if key in _ANALYTE_ALIASES:
+        return _ANALYTE_ALIASES[key]
     if key in LAB_RANGES:
         return cleaned
-    for known in LAB_RANGES:
+    for known in sorted(LAB_RANGES, key=len, reverse=True):
         if key.startswith(known) or known in key:
             return known
     return cleaned
@@ -143,7 +157,7 @@ def parse_lab_text(text: str) -> list[LabResult]:
 def _collected_date(text: str) -> date:
     match = _DATE.search(text)
     if match:
-        return parse_ts(match.group(1)).date()
+        return parse_date(match.group(1)) or date.today()
     return date.today()
 
 

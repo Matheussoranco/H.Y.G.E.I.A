@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
+from hygeia.core.records import local_date
 from hygeia.experts.base import Expert, ExpertAnswer, keyword_score, metric_report
 from hygeia.safety.constitution import enforce as _enforce_scope
 
@@ -217,7 +218,7 @@ class NutritionExpert(Expert):
                 confidence=0.25,
             )
 
-        logged_days = {meal.ts.date() for meal in meals}
+        logged_days = {local_date(meal.ts) for meal in meals}
         totals: dict[str, float] = {}
         for meal in meals:
             for key, value in meal.totals().items():

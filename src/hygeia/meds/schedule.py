@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from hygeia.core.records import DoseEvent, Medication
+from hygeia.core.records import DoseEvent, Medication, local_date
 
 
 @dataclass
@@ -99,16 +99,19 @@ def adherence(
         return report
 
     relevant = [
-        d for d in doses if d.medication_id == medication.id and since <= d.ts.date() <= today
+        d
+        for d in doses
+        if d.medication_id == medication.id and since <= local_date(d.ts) <= today
     ]
     report.taken = sum(1 for d in relevant if d.taken)
     report.missed = max(report.expected - report.taken, 0)
-    report.rate = report.taken / report.expected
+    report.rate = min(report.taken / report.expected, 1.0)
 
     by_day: dict[date, int] = {}
     for dose in relevant:
         if dose.taken:
-            by_day[dose.ts.date()] = by_day.get(dose.ts.date(), 0) + 1
+            day_taken = local_date(dose.ts)
+            by_day[day_taken] = by_day.get(day_taken, 0) + 1
     day = today
     while day >= since and by_day.get(day, 0) >= per_day:
         report.current_streak += 1
@@ -160,9 +163,9 @@ def due_today(
 ) -> list[DueDose]:
     """Scheduled doses for today with no recorded event yet."""
     now = now or datetime.now()
-    today = now.date()
+    today = local_date(now)
     recorded: dict[tuple[str, str], bool] = {
-        (d.medication_id, d.scheduled_for): True for d in doses if d.ts.date() == today
+        (d.medication_id, d.scheduled_for): True for d in doses if local_date(d.ts) == today
     }
 
     out: list[DueDose] = []

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -16,7 +16,9 @@ from hygeia.core.records import (
     Medication,
     ShoppingItem,
     TriageResult,
+    local_date,
     new_id,
+    parse_date,
     parse_ts,
     to_dict,
     try_parse_ts,
@@ -60,6 +62,20 @@ def test_parse_ts_falls_back_rather_than_raising():
 def test_try_parse_ts_rejects_invalid_input_without_fabricating_now():
     assert try_parse_ts("not a date at all") is None
     assert try_parse_ts(float("nan")) is None
+
+
+def test_parse_date_keeps_the_calendar_day():
+    assert parse_date("2026-03-01") == date(2026, 3, 1)
+    assert parse_date(date(2026, 3, 1)) == date(2026, 3, 1)
+    assert parse_date("01/03/2026") == date(2026, 3, 1)
+    assert parse_date("not a date") is None
+
+
+def test_local_date_uses_the_requested_calendar():
+    plus_ten = timezone(timedelta(hours=10))
+    instant = datetime(2026, 2, 28, 14, 0, tzinfo=timezone.utc)
+    assert local_date(instant, plus_ten) == date(2026, 3, 1)
+    assert local_date(instant, timezone.utc) == date(2026, 2, 28)
 
 
 def test_serialized_timestamps_are_utc():

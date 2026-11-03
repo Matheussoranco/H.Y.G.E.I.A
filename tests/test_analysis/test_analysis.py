@@ -169,6 +169,21 @@ def test_evaluate_is_honest_about_unknown_measurements():
     assert "no reference range" in assessment.message
 
 
+def test_evaluate_does_not_apply_a_lab_range_to_dietary_units():
+    """Dietary sodium is mg; the serum range is mmol/L — different measurements."""
+    dietary = evaluate("sodium", 2500.0, unit="mg")
+    assert dietary.status == "unknown"
+    serum = evaluate("sodium", 140.0, unit="mmol/L")
+    assert serum.status == "normal"
+
+
+def test_evaluate_converts_a_compatible_unit_before_comparing():
+    """5.0 mmol/L is 90 mg/dL, not a value of 5 against a 70–99 range."""
+    assessment = evaluate("glucose", 5.0, unit="mmol/L")
+    assert assessment.status == "normal"
+    assert assessment.value == pytest.approx(90.1, abs=0.1)
+
+
 def test_sex_specific_range_is_withheld_when_sex_is_unspecified():
     """Picking one arbitrarily would mislabel the result."""
     assert range_for("ferritin", sex="unspecified") is None

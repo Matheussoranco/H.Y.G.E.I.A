@@ -98,6 +98,7 @@ def metric_report(metric: str, vault: Any = None, days: int = 28) -> tuple[str, 
     from hygeia.analysis.reference import evaluate
     from hygeia.analysis.trends import trend
     from hygeia.core.metrics import format_value, label_for
+    from hygeia.core.records import local_date
 
     if vault is None:
         from hygeia.vault.store import get_vault
@@ -114,12 +115,12 @@ def metric_report(metric: str, vault: Any = None, days: int = 28) -> tuple[str, 
 
     observations = vault.observations(metric=metric, since=datetime.now() - timedelta(days=days))
     result = trend(observations, metric, window_days=days)
-    assessment = evaluate(metric, latest.value)
+    assessment = evaluate(metric, latest.value, unit=latest.unit)
 
     parts = [
         f"Your most recent {label_for(metric).lower()} is "
         f"{format_value(metric, latest.value)} "
-        f"({latest.ts.strftime('%Y-%m-%d')}, from {latest.source})."
+        f"({local_date(latest.ts).isoformat()}, from {latest.source})."
     ]
     if assessment.status != "unknown":
         parts.append(f"That is {assessment.message}.")

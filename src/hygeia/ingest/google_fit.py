@@ -78,12 +78,40 @@ def _point_value(point: dict[str, Any]) -> float | None:
     return None
 
 
-def _numeric(value: Any) -> float | None:
-    """Health Connect wraps quantities as {'value': 72.0, 'unit': 'kilograms'}."""
+_QUANTITY_UNITS = {
+    "inMilligramsPerDeciliter": "mg/dL",
+    "inMmolPerLiter": "mmol/L",
+    "inCelsius": "°C",
+    "inFahrenheit": "°F",
+    "inLiters": "L",
+    "inMilliliters": "mL",
+    "inMeters": "m",
+    "inKilometers": "km",
+    "inKilocalories": "kcal",
+    "inKilograms": "kg",
+    "inGrams": "g",
+    "inPounds": "lb",
+    "inMinutes": "min",
+    "inSeconds": "s",
+    "inMilliseconds": "ms",
+}
+
+
+def _quantity(value: Any, default_unit: str) -> tuple[float, str] | None:
+    """Unwrap a Health Connect quantity object into ``(value, unit)``."""
     if isinstance(value, dict):
-        value = value.get("value", value.get("inKilograms", value.get("inMeters")))
+        for key, raw in value.items():
+            if key == "unit":
+                continue
+            try:
+                number = float(raw)
+            except (TypeError, ValueError):
+                continue
+            unit = str(value.get("unit") or _QUANTITY_UNITS.get(key, default_unit))
+            return number, unit
+        return None
     try:
-        return float(value)
+        return float(value), default_unit
     except (TypeError, ValueError):
         return None
 
@@ -176,21 +204,25 @@ class GoogleFitImporter(Importer):
                 for sample in samples:
                     if not isinstance(sample, dict):
                         continue
-                    value = _numeric(sample.get(field, sample.get("value")))
-                    if value is None:
+                    quantity = _quantity(sample.get(field, sample.get("value")), unit)
+                    if quantity is None:
                         continue
-                    observation = normalize(metric, value, unit, sample.get("time"), source=SOURCE)
+                    number, sample_unit = quantity
+                    observation = normalize(
+                        metric, number, sample_unit, sample.get("time"), source=SOURCE
+                    )
                     if observation is not None:
                         result.observations.append(observation)
                 continue
 
-            value = _numeric(record.get(field, record.get("value")))
-            if value is None:
+            quantity = _quantity(record.get(field, record.get("value")), unit)
+            if quantity is None:
                 continue
+            number, record_unit = quantity
             observation = normalize(
                 metric,
-                value,
-                unit,
+                number,
+                record_unit,
                 record.get("time") or record.get("startTime"),
                 source=SOURCE,
             )

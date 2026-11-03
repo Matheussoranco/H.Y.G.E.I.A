@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from hygeia.core.records import FoodItem, Meal
+from hygeia.core.records import FoodItem, Meal, local_ts
 from hygeia.llm.prompts import VISION_SYSTEM
 from hygeia.llm.structured import coerce_float, extract_json_list
 from hygeia.nutrition.food_db import lookup, to_food_item
@@ -47,7 +47,7 @@ MEAL_KIND_BY_HOUR = ((5, "breakfast"), (11, "lunch"), (16, "snack"), (19, "dinne
 
 def infer_kind(when: datetime | None = None) -> str:
     """Guess the meal kind from the clock."""
-    hour = (when or datetime.now()).hour
+    hour = local_ts(when).hour if when is not None else datetime.now().hour
     kind = "snack"
     for start, name in MEAL_KIND_BY_HOUR:
         if hour >= start:
@@ -195,7 +195,7 @@ def estimate_meal(
 def meal_markdown(meal: Meal) -> str:
     """Render a meal and its totals."""
     totals = meal.totals()
-    lines = [f"**{meal.kind.capitalize()}** — {meal.ts.strftime('%Y-%m-%d %H:%M')}", ""]
+    lines = [f"**{meal.kind.capitalize()}** — {local_ts(meal.ts).strftime('%Y-%m-%d %H:%M')}", ""]
     if not meal.items:
         lines.append("_No items recorded._")
     else:

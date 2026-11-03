@@ -175,7 +175,29 @@ def range_for(name: str, sex: str | None = None) -> ReferenceRange | None:
     return _pick(candidates, sex or "unspecified")
 
 
-def evaluate(name: str, value: float, sex: str | None = None) -> Assessment:
+def _convert_to_reference(value: float, unit: str, target: str) -> float | None:
+    """Express ``value`` in the reference range's unit, or None if incompatible.
+
+    Names collide across domains — "sodium" is both a dietary metric in mg and
+    a serum analyte in mmol/L — so a range only applies when the measurement can
+    be converted into its unit.
+    """
+    if not unit or not target:
+        return value
+    from hygeia.ingest.normalize import canonical_unit, convert
+
+    source, destination = canonical_unit(unit), canonical_unit(target)
+    if source == destination:
+        return value
+    return convert(value, source, destination)
+
+
+def evaluate(
+    name: str,
+    value: float,
+    sex: str | None = None,
+    unit: str = "",
+) -> Assessment:
     """Judge one value against its reference range."""
     reference = range_for(name, sex)
     if reference is None:
@@ -185,6 +207,15 @@ def evaluate(name: str, value: float, sex: str | None = None) -> Assessment:
             status="unknown",
             message="no reference range on file for this measurement",
         )
+    converted = _convert_to_reference(value, unit, reference.unit)
+    if converted is None:
+        return Assessment(
+            metric=name,
+            value=value,
+            status="unknown",
+            message="no reference range on file for this measurement",
+        )
+    value = converted
 
     status: Status = "normal"
     if reference.low is not None and value < reference.low:

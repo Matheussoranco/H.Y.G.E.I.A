@@ -15,6 +15,7 @@ Column names are matched through the same alias table as everything else, so
 from __future__ import annotations
 
 import csv
+import io
 import logging
 from pathlib import Path
 
@@ -79,7 +80,7 @@ class CSVImporter(Importer):
             return result
 
         dialect = _sniff_dialect(text[:4096])
-        reader = csv.DictReader(text.splitlines(), dialect=dialect)
+        reader = csv.DictReader(io.StringIO(text), dialect=dialect)
         header = [h for h in (reader.fieldnames or []) if h]
         if not header:
             result.warnings.append("no header row found")

@@ -6,6 +6,7 @@ or ``HYGEIA_PRIVACY__LOCAL_ONLY=true``.
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 from typing import Literal
@@ -113,9 +114,6 @@ class Settings(BaseSettings):
 
     def data_dir(self) -> Path:
         """Return ``~/.hygeia`` (or the override), creating it if needed."""
-        import contextlib
-        import os
-
         self.home_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         with contextlib.suppress(OSError):
             os.chmod(self.home_dir, 0o700)

@@ -16,8 +16,8 @@ from hygeia.coach import insights as insight_source
 from hygeia.coach import plan as plan_source
 from hygeia.coach.goals import goals_markdown
 from hygeia.coach.goals import review as review_goals
-from hygeia.core.metrics import format_value, label_for
-from hygeia.core.records import Briefing
+from hygeia.core.metrics import CUMULATIVE_METRICS, format_value, label_for
+from hygeia.core.records import Briefing, local_date, local_ts
 from hygeia.llm.prompts import COACH_SYSTEM
 from hygeia.safety.constitution import enforce, with_disclaimer
 from hygeia.vault.timeline import Timeline
@@ -77,6 +77,20 @@ def _collect(vault: Any, since: datetime, until: datetime) -> dict[str, float]:
     return summarise(vault.observations(since=since, until=until))
 
 
+def _daily_average(vault: Any, since: datetime, until: datetime) -> dict[str, float]:
+    from hygeia.vault.timeline import summarise
+
+    observations = vault.observations(since=since, until=until)
+    totals = summarise(observations)
+    days: dict[str, set[date]] = {}
+    for observation in observations:
+        days.setdefault(observation.metric, set()).add(local_date(observation.ts))
+    for metric in CUMULATIVE_METRICS:
+        if metric in totals:
+            totals[metric] /= len(days[metric])
+    return totals
+
+
 def daily(vault: Any = None, on: date | None = None, client: Any = None) -> Briefing:
     """Build the briefing for one day."""
     if vault is None:
@@ -118,14 +132,10 @@ def weekly(vault: Any = None, ending: date | None = None, client: Any = None) ->
     end = datetime.combine(ending, time.max)
 
     daily_metrics: dict[str, float] = {}
-    raw = _collect(vault, start, end)
+    raw = _daily_average(vault, start, end)
     for metric, value in raw.items():
-        if metric not in DAILY_METRICS:
-            continue
-        # Cumulative metrics were summed across seven days; report the daily rate.
-        from hygeia.core.metrics import CUMULATIVE_METRICS
-
-        daily_metrics[metric] = value / 7.0 if metric in CUMULATIVE_METRICS else value
+        if metric in DAILY_METRICS:
+            daily_metrics[metric] = value
 
     insights = insight_source.build(vault, days=28, limit=8)
     recommendations = plan_source.build(vault, days=28, limit=5)
@@ -173,7 +183,7 @@ def render(briefing: Briefing, vault: Any = None) -> str:
         if events:
             lines += ["## Log", ""]
             lines += [
-                f"- `{event.ts.strftime('%H:%M')}` **{event.kind}** — {event.summary}"
+                f"- `{local_ts(event.ts).strftime('%H:%M')}` **{event.kind}** — {event.summary}"
                 for event in events
             ]
             lines.append("")

@@ -13,6 +13,8 @@ from hygeia.ingest.normalize import canonical_unit, convert, normalize
         (1.0, "lb", "kg", 0.45359237),
         (1.0, "mi", "km", 1.609344),
         (1000.0, "m", "km", 1.0),
+        (0.95, "m", "cm", 95.0),
+        (95.0, "cm", "m", 0.95),
         (3600.0, "s", "h", 1.0),
         (1.0, "kg", "kg", 1.0),
         (1000.0, "ml", "l", 1.0),
@@ -59,6 +61,13 @@ def test_normalize_converts_to_canonical_unit():
 def test_normalize_maps_vendor_spelling():
     observation = normalize("HKQuantityTypeIdentifierRestingHeartRate", 58, "count/min")
     assert observation is not None and observation.metric == "resting_heart_rate"
+
+
+def test_count_per_minute_resolves_by_target_unit():
+    """Apple writes both heart rate and respiratory rate in count/min."""
+    breathing = normalize("respiratory_rate", 14.0, "count/min")
+    assert breathing is not None
+    assert breathing.unit == "breaths/min" and breathing.value == 14.0
 
 
 def test_normalize_rejects_unknown_metric_without_raising():

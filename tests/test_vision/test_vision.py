@@ -63,6 +63,22 @@ def test_lab_parser_handles_comma_decimals():
     assert results[0].value == pytest.approx(0.95)
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Haemoglobin A1c",
+        "Hemoglobin A1c",
+        "Glycated haemoglobin",
+        "Glycosylated hemoglobin",
+    ],
+)
+def test_lab_parser_recognises_spelled_out_hba1c(name):
+    """'Haemoglobin A1c' must not be read as plain haemoglobin."""
+    results = parse_lab_text(f"{name}   6.1 %   4.0 - 5.6")
+    assert results[0].analyte.casefold() == "hba1c"
+    assert results[0].flag == "high"
+
+
 def test_lab_parser_returns_nothing_for_prose():
     assert parse_lab_text("Dear patient, your results are enclosed.") == []
 
@@ -123,6 +139,21 @@ def test_meal_kind_is_inferred_from_the_clock():
     assert infer_kind(datetime(2026, 3, 1, 8, 0)) == "breakfast"
     assert infer_kind(datetime(2026, 3, 1, 13, 0)) == "lunch"
     assert infer_kind(datetime(2026, 3, 1, 20, 0)) == "dinner"
+
+
+def test_meal_kind_uses_local_time_for_utc_timestamps():
+    from datetime import datetime, timezone
+
+    local = datetime.now().astimezone().replace(hour=8, minute=0, second=0, microsecond=0)
+    assert infer_kind(local.astimezone(timezone.utc)) == "breakfast"
+
+
+def test_meal_markdown_renders_local_time():
+    from datetime import datetime
+
+    when = datetime.now().replace(hour=8, minute=0, second=0, microsecond=0)
+    text = meal_markdown(parse_meal_text("2 eggs", when))
+    assert "08:00" in text
 
 
 def test_meal_markdown_marks_estimates():

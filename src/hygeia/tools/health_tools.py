@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from hygeia.core.metrics import METRICS, format_value, label_for
-from hygeia.core.records import Symptom, to_dict
+from hygeia.core.records import Symptom, local_ts, to_dict
 from hygeia.tools.registry import ToolRegistry, schema
 
 
@@ -97,14 +97,14 @@ def metric_trend(metric: str, days: int = 28) -> Any:
 
 def day_summary(on: str = "") -> Any:
     """Everything recorded on one day."""
-    from hygeia.core.records import try_parse_ts
+    from hygeia.core.records import parse_date
     from hygeia.vault.timeline import Timeline
 
     if on:
-        parsed = try_parse_ts(on)
+        parsed = parse_date(on)
         if parsed is None:
             return {"ok": False, "error": f"invalid date '{on}'"}
-        target = parsed.date()
+        target = parsed
     else:
         target = date.today()
     timeline = Timeline()
@@ -115,7 +115,8 @@ def day_summary(on: str = "") -> Any:
         "date": target.isoformat(),
         "metrics": {label_for(m): format_value(m, v) for m, v in totals.items()},
         "events": [
-            {"at": e.ts.strftime("%H:%M"), "kind": e.kind, "summary": e.summary} for e in events
+            {"at": local_ts(e.ts).strftime("%H:%M"), "kind": e.kind, "summary": e.summary}
+            for e in events
         ],
     }
 

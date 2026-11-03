@@ -16,7 +16,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any
 
-from hygeia.core.records import ShoppingItem
+from hygeia.core.records import ShoppingItem, local_date
 from hygeia.shopping.catalog import CATALOG, Product
 
 logger = logging.getLogger(__name__)
@@ -108,7 +108,7 @@ def nutrition_needs(vault: Any, days: int = 14) -> list[ShoppingItem]:
     if not meals:
         return []
 
-    logged_days = {meal.ts.date() for meal in meals}
+    logged_days = {local_date(meal.ts) for meal in meals}
     if len(logged_days) < 7:
         return []
 
@@ -191,7 +191,7 @@ def consumable_needs(vault: Any, days: int = 30) -> list[ShoppingItem]:
                 "your CGM is in continuous use, so sensors are a recurring need",
                 [
                     f"{len(cgm_readings)} CGM readings in the last {days} days",
-                    f"most recent {last.strftime('%Y-%m-%d')}",
+                    f"most recent {local_date(last).isoformat()}",
                 ],
                 urgency="this_month",
             )
@@ -228,7 +228,7 @@ def equipment_needs(vault: Any) -> list[ShoppingItem]:
                 )
             )
         if goal.metric in {"systolic_bp", "diastolic_bp"} and not vault.observations(
-            metric="systolic_bp", since=datetime.now() - timedelta(days=30)
+            metric=goal.metric, since=datetime.now() - timedelta(days=30)
         ):
             out.append(
                 _item_from(

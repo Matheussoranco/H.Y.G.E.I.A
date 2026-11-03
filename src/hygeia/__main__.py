@@ -270,6 +270,7 @@ def meals_list(days: int = typer.Option(7, "--days", "-d")) -> None:
     """Recent meals and their totals."""
     from datetime import datetime, timedelta
 
+    from hygeia.core.records import local_ts
     from hygeia.vault.store import get_vault
 
     meals = get_vault().meals(since=datetime.now() - timedelta(days=days))
@@ -285,7 +286,7 @@ def meals_list(days: int = typer.Option(7, "--days", "-d")) -> None:
     for meal in meals:
         totals = meal.totals()
         table.add_row(
-            meal.ts.strftime("%m-%d %H:%M"),
+            local_ts(meal.ts).strftime("%m-%d %H:%M"),
             meal.kind,
             ", ".join(i.name for i in meal.items[:3]) or "—",
             f"{totals['kcal']:.0f}",
@@ -458,12 +459,12 @@ def goals_add(
 ) -> None:
     """Create a goal, seeded with your current baseline."""
     from hygeia.coach.goals import create
-    from hygeia.core.records import try_parse_ts
+    from hygeia.core.records import parse_date
 
-    parsed_by = try_parse_ts(by) if by else None
+    parsed_by = parse_date(by) if by else None
     if by and parsed_by is None:
         raise typer.BadParameter(f"invalid date: {by}", param_hint="--by")
-    goal = create(metric, target, parsed_by.date() if parsed_by else None, note=note)
+    goal = create(metric, target, parsed_by, note=note)
     baseline = f"{goal.baseline:g}" if goal.baseline is not None else "no baseline yet"
     console.print(
         f"[green]Goal set[/green]: {goal.metric} → {goal.target:g} "

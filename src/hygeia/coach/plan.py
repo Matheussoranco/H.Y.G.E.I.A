@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -33,14 +33,8 @@ class Context:
 
     vault: Any
     days: int = 28
-    medians: dict[str, float] = None  # type: ignore[assignment]
-    counts: dict[str, int] = None  # type: ignore[assignment]
-
-    def __post_init__(self) -> None:
-        if self.medians is None:
-            self.medians = {}
-        if self.counts is None:
-            self.counts = {}
+    medians: dict[str, float] = field(default_factory=dict)
+    counts: dict[str, int] = field(default_factory=dict)
 
     def value(self, metric: str) -> float | None:
         return self.medians.get(metric)

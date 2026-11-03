@@ -22,6 +22,8 @@ from hygeia.core.records import (
     SleepSession,
     Symptom,
     Workout,
+    local_ts,
+    parse_ts,
 )
 
 EVENT_KINDS = ("sleep", "workout", "meal", "symptom", "dose", "lab", "observation")
@@ -118,7 +120,9 @@ class Timeline:
             return f"{heading}\n\n_Nothing recorded._"
         lines = [heading, ""]
         for event in events:
-            lines.append(f"- `{event.ts.strftime('%H:%M')}` **{event.kind}** — {event.summary}")
+            lines.append(
+                f"- `{local_ts(event.ts).strftime('%H:%M')}` **{event.kind}** — {event.summary}"
+            )
         return "\n".join(lines)
 
     # ── Event builders ──────────────────────────────────────────────────────
@@ -191,7 +195,7 @@ class Timeline:
             names = ", ".join(r.analyte for r in abnormal[:3])
             summary += f", {len(abnormal)} outside range ({names})"
         return Event(
-            ts=datetime.combine(panel.collected, time(9, 0)),
+            ts=parse_ts(datetime.combine(panel.collected, time(9, 0))),
             kind="lab",
             summary=summary,
             detail={"id": panel.id},

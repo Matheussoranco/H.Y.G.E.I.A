@@ -205,7 +205,6 @@ class AnthropicClient(LLMClient):
         copying prompt contents to disk.
         """
         from hygeia.config import settings
-        from hygeia.privacy.redact import redact
 
         # Text-side gate first: hard-blocks hosted egress under local_only,
         # redacts the prompt/system otherwise.
@@ -217,10 +216,6 @@ class AnthropicClient(LLMClient):
             raise RuntimeError(blocked)
         sent_prompt = gated_messages[0].get("content", "") if gated_messages else prompt
         sent_system = gated_system
-        # Explicit redaction is already applied by _apply_privacy when enabled;
-        # keep the direct redact import as documentation of the invariant that
-        # image-adjacent text never leaves unredacted (no-op if already clean).
-        _ = redact
 
         # Image-side gate: pixels carry identifiers no redactor can strip.
         if self.hosted:

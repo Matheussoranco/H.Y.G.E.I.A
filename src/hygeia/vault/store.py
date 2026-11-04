@@ -235,9 +235,7 @@ class Vault:
         self._secure_aux_files()
 
     def _migrate_document_dates(self) -> None:
-        rows = self._conn.execute(
-            "SELECT id, ts FROM documents WHERE length(ts) = 10"
-        ).fetchall()
+        rows = self._conn.execute("SELECT id, ts FROM documents WHERE length(ts) = 10").fetchall()
         for row in rows:
             self._conn.execute(
                 "UPDATE documents SET ts = ? WHERE id = ?", (_iso(row["ts"]), row["id"])

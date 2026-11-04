@@ -134,7 +134,7 @@ def test_csv_handles_quoted_newlines(tmp_path):
     path = _write(
         tmp_path,
         "notes.csv",
-        'timestamp,metric,value,unit,note\n'
+        "timestamp,metric,value,unit,note\n"
         '2026-03-01T08:00:00,steps,8000,count,"first\nsecond"\n'
         "2026-03-01T09:00:00,weight,70,kg,ok\n",
     )
@@ -192,7 +192,7 @@ def test_cgm_handles_quoted_newlines(tmp_path):
     path = _write(
         tmp_path,
         "dexcom.csv",
-        'Timestamp (YYYY-MM-DDThh:mm:ss),Glucose Value (mg/dL),Note\n'
+        "Timestamp (YYYY-MM-DDThh:mm:ss),Glucose Value (mg/dL),Note\n"
         '2026-03-01T08:00:00,110,"first\nsecond"\n'
         "2026-03-01T08:05:00,115,ok\n",
     )

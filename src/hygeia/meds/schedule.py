@@ -99,9 +99,7 @@ def adherence(
         return report
 
     relevant = [
-        d
-        for d in doses
-        if d.medication_id == medication.id and since <= local_date(d.ts) <= today
+        d for d in doses if d.medication_id == medication.id and since <= local_date(d.ts) <= today
     ]
     report.taken = sum(1 for d in relevant if d.taken)
     report.missed = max(report.expected - report.taken, 0)

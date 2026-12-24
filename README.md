@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Matheussoranco/H.Y.G.E.I.A/actions/workflows/ci.yml/badge.svg)](https://github.com/Matheussoranco/H.Y.G.E.I.A/actions/workflows/ci.yml)
 [![Python 3.10–3.12](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](pyproject.toml)
-[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC_BY--NC--SA_4.0-lightgrey.svg)](LICENSE)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE.md)
 
 >H.Y.G.E.I.A. was a short lived experiment to try create a 24h nurse accompanying AI. Due to the high cost of maintaining it, running it and using it, both in >computational costs for cloud and local and the absolutely enormous data quantities that it produced and required, it never left the benchmarking phases of >initial development. Feel to use it further and explore.
 

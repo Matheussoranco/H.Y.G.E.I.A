@@ -216,12 +216,7 @@ health tool earns its adjectives with numbers. Today the red-flag screen is
 11 hand-written rules with **unmeasured** sensitivity, 47 of the 48 reference
 ranges carry no citation, and no test exercises a live model.
 
-[`docs/ROADMAP-1.0.md`](docs/ROADMAP-1.0.md) lists exactly which measurement
-unlocks each of the words "safe", "accurate", "private", "reliable" and
-"learns" — and, until those exist, the honest description is: a private,
-offline-first personal health agent with a deliberately narrow,
-non-diagnostic scope.
 
 ## Licence
 
-CC BY-NC-SA 4.0 — noncommercial use, share alike. See [LICENSE](LICENSE).
+AGPL-3.0 license. See [LICENSE](LICENSE).

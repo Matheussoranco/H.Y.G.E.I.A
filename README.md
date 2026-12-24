@@ -4,6 +4,8 @@
 [![Python 3.10–3.12](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](pyproject.toml)
 [![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC_BY--NC--SA_4.0-lightgrey.svg)](LICENSE)
 
+>H.Y.G.E.I.A. was a short lived experiment to try create a 24h nurse accompanying AI. Due to the high cost of maintaining it, running it and using it, both in >computational costs for cloud and local and the absolutely enormous data quantities that it produced and required, it never left the benchmarking phases of >initial development. Feel to use it further and explore.
+
 **Health Yields Guided by Evidence, Insight & Action** — a personal health
 agent that ingests what your sensors, phone, gadgets, labs, chats and photos
 already record, keeps it in a local vault, explains what actually changed, and
